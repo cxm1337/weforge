@@ -39,14 +39,8 @@ body {
   letter-spacing: -0.045em;
   text-decoration: none;
 }
-.brand-icon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  color: white;
-  background: #18704e;
+.brand img {
+  image-rendering: pixelated;
 }
 .navigation {
   display: flex;
@@ -116,19 +110,12 @@ body {
 }
 .subtle,
 .empty p,
-.welcome p,
 .field-hint {
   color: var(--muted);
 }
 .subtle {
   margin: 8px 0 0;
   font-size: 14px;
-}
-.welcome p {
-  margin: 13px 0 0;
-}
-.welcome {
-  margin-bottom: 46px;
 }
 .button,
 .icon-button,
@@ -301,7 +288,7 @@ body {
   padding: clamp(30px, 7vw, 76px) 20px;
   color: var(--muted);
 }
-.empty svg {
+.empty > svg {
   color: #61806e;
   margin-bottom: 12px;
 }
@@ -312,6 +299,26 @@ body {
 .empty p {
   margin: 9px 0 0;
   font-size: 14px;
+}
+.first-workspace > img {
+  image-rendering: pixelated;
+  margin-bottom: 12px;
+}
+.first-workspace .button {
+  margin: 22px 0 12px;
+}
+.first-workspace strong {
+  overflow-wrap: anywhere;
+}
+.refresh-workspaces {
+  color: var(--green);
+  border: none;
+  background: none;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  padding: 3px;
+  cursor: pointer;
 }
 .services > li,
 .members > li {
@@ -504,6 +511,9 @@ body {
 }
 .dialog::backdrop {
   background: #203a2a55;
+}
+html:has(.dialog[open]) {
+  overflow: hidden;
 }
 .dialog-heading {
   margin-bottom: 20px;

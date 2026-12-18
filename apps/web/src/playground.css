@@ -1,0 +1,122 @@
+.dialog.playground {
+  width: min(1050px, 94vw);
+  background: #fcfdf9;
+  padding: clamp(14px, 2vw, 24px);
+}
+.playground::backdrop {
+  background: #10273199;
+}
+.playground .dialog-heading {
+  margin-bottom: 5px;
+}
+.demo-hint {
+  margin: 0 0 20px;
+  font-size: 14px;
+  color: #435d5b;
+}
+.demo-panes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.demo-pane {
+  border-radius: 10px;
+  background: #14202a;
+  overflow: hidden;
+  --remote: #62e2be;
+}
+.demo-pane[data-peer="Leo"] {
+  --remote: #ffc076;
+}
+.demo-pane-heading,
+.demo-controls,
+.demo-controls span {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+}
+.demo-pane-heading {
+  padding: 8px 11px 8px 15px;
+  color: #f3f6f7;
+  background: #212f3b;
+  font-size: 14px;
+}
+.demo-pane-heading img {
+  border-radius: 50%;
+}
+.demo-pane-heading span {
+  margin-right: auto;
+  font:
+    13px Consolas,
+    monospace;
+  color: #c3ced7;
+}
+.demo-pane-heading .icon-button {
+  border: none;
+  color: #e1eaec;
+  background: transparent;
+}
+.demo-pane-heading .icon-button:hover:not(:disabled) {
+  background: #ffffff21;
+}
+.demo-pane-heading .icon-button:disabled {
+  cursor: default;
+  opacity: 0.35;
+}
+.demo-editor {
+  height: clamp(252px, 39dvh, 420px);
+}
+.demo-editor .yRemoteSelection {
+  background-color: color-mix(in srgb, var(--remote) 24%, transparent);
+}
+.demo-editor .yRemoteSelectionHead {
+  position: absolute;
+  height: 100%;
+  border-left: 2px solid var(--remote);
+}
+.demo-controls {
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+.demo-controls span {
+  margin-right: auto;
+  font-size: 14px;
+  color: var(--green);
+}
+.demo-controls span[data-connected="false"] {
+  color: #924509;
+}
+.demo-controls svg {
+  flex: none;
+}
+@media (max-width: 740px) {
+  .demo-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .demo-editor {
+    height: clamp(143px, 50dvh - 180px, 285px);
+  }
+  .demo-pane-heading {
+    padding-block: 4px;
+  }
+  .demo-hint {
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
+  .demo-controls {
+    margin-top: 12px;
+    justify-content: flex-end;
+  }
+  .demo-controls span {
+    font-size: 13px;
+  }
+}
+@media (max-width: 380px) {
+  .demo-controls span {
+    width: 100%;
+  }
+  .demo-controls .button {
+    flex: 1;
+    white-space: nowrap;
+  }
+}

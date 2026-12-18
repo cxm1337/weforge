@@ -9,7 +9,7 @@ import {
 type Status =
   { kind: "loading" | "offline" } | { kind: "checked"; value: ApiReadiness };
 
-export function ServiceStatus({ embedded = false }: { embedded?: boolean }) {
+export function ServiceStatus() {
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [refresh, setRefresh] = useState(0);
   const pending = status.kind === "loading";
@@ -54,11 +54,11 @@ export function ServiceStatus({ embedded = false }: { embedded?: boolean }) {
     { label: "PostgreSQL", icon: Database, up: checks?.database },
     { label: "Runner", icon: Terminal, up: checks?.runner },
   ];
-  const wrapper = (
-    <>
+  return (
+    <main className="shell status-section">
       <div className="section-heading">
         <div>
-          {embedded ? <h2>服务状态</h2> : <h1>服务状态</h1>}
+          <h1>服务状态</h1>
           <p className="subtle status-summary" role="status">
             <Activity size={15} aria-hidden="true" />
             {summary}
@@ -93,11 +93,6 @@ export function ServiceStatus({ embedded = false }: { embedded?: boolean }) {
           </li>
         ))}
       </ul>
-    </>
-  );
-  return embedded ? (
-    <section className="status-section">{wrapper}</section>
-  ) : (
-    <main className="shell status-section">{wrapper}</main>
+    </main>
   );
 }

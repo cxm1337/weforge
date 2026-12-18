@@ -1,0 +1,409 @@
+.welcome-page {
+  --ink: #102f2f;
+  --accent: #057550;
+  --paper: #fcfdf9;
+  --header-height: clamp(72px, 6vw, 94px);
+  --intro-height: clamp(292px, 23.8vw, 388px);
+  --overlap: clamp(236px, 22vw, 342px);
+  position: relative;
+  isolation: isolate;
+  min-height: 100dvh;
+  color: var(--ink);
+  background: var(--paper);
+}
+.welcome-page img {
+  image-rendering: pixelated;
+}
+.welcome-page a {
+  color: inherit;
+  text-underline-offset: 4px;
+}
+.welcome-page :is(a, button, summary):focus-visible {
+  outline: 3px solid #098d70;
+  outline-offset: 4px;
+}
+.welcome-width {
+  width: min(86%, 1200px);
+  margin-inline: auto;
+}
+.welcome-scenery {
+  position: absolute;
+  inset: 0 0 auto;
+  height: calc(var(--header-height) + var(--intro-height) + var(--overlap));
+  background: #d3f1fa url("./art/valley.png") center bottom / 100% 100%
+    no-repeat;
+  image-rendering: pixelated;
+  z-index: -1;
+  pointer-events: none;
+}
+.welcome-balloon {
+  position: absolute;
+  width: clamp(48px, 5.7vw, 94px);
+  height: auto;
+  top: 16.3%;
+  right: 12.9%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .welcome-balloon {
+    animation: drift 5s ease-in-out infinite alternate;
+  }
+  @keyframes drift {
+    from {
+      transform: translate(-2px, 3px);
+    }
+    to {
+      transform: translate(3px, -7px);
+    }
+  }
+}
+.welcome-header,
+.welcome-header nav,
+.welcome-header nav a,
+.welcome-footer,
+.welcome-footer a,
+.welcome-actions,
+.welcome-action,
+.welcome-menu {
+  display: flex;
+  align-items: center;
+}
+.welcome-header {
+  height: var(--header-height);
+  justify-content: space-between;
+  position: relative;
+  z-index: 1;
+}
+.welcome-header .brand {
+  font-size: 24px;
+  font-weight: 750;
+}
+.welcome-menu {
+  display: none;
+}
+.welcome-header nav {
+  gap: clamp(20px, 2.8vw, 40px);
+}
+.welcome-header nav a,
+.welcome-footer a:not(.brand) {
+  gap: 6px;
+  text-decoration: none;
+  font-weight: 550;
+  font-size: 14px;
+}
+.welcome-header nav a:hover,
+.welcome-footer a:hover,
+.guide summary:hover {
+  color: var(--accent);
+}
+.repo-link {
+  border-left: 1px solid #224c4b38;
+  padding-left: clamp(18px, 2.5vw, 35px);
+}
+.welcome-intro {
+  min-height: var(--intro-height);
+  text-align: center;
+  padding: clamp(36px, 4vw, 66px) 18px 36px;
+}
+.welcome-intro h1 {
+  font-size: clamp(44px, 5.05vw, 82px);
+  font-weight: 800;
+  line-height: 1.24;
+  letter-spacing: -0.05em;
+  margin: 0;
+  text-wrap: balance;
+}
+.welcome-intro h1 span {
+  display: inline-block;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.welcome-intro p,
+.guide p {
+  color: #435d5b;
+  line-height: 1.8;
+  margin: 0;
+  text-wrap: pretty;
+}
+.welcome-intro p {
+  margin: clamp(15px, 1.4vw, 23px) auto 0;
+  font-size: clamp(16px, 1.28vw, 20px);
+  color: #345458;
+}
+.welcome-actions {
+  justify-content: center;
+  margin-top: clamp(26px, 2.35vw, 38px);
+  gap: 14px;
+}
+.welcome-actions .welcome-action {
+  justify-content: center;
+  min-height: 51px;
+  gap: 10px;
+  padding: 0 24px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  border: 1px solid #20454042;
+  border-radius: 10px;
+  cursor: pointer;
+  background: #fff;
+  color: var(--ink);
+  box-shadow:
+    0 2px 0 #173e3e1a,
+    0 4px 14px #1439360a;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.welcome-actions .welcome-action:hover {
+  background: #f2fbf6;
+  border-color: #456a60;
+}
+.welcome-actions .welcome-action:first-child {
+  background: var(--accent);
+  color: white;
+  border-color: #075d44;
+  box-shadow:
+    0 2px 0 #064736,
+    0 4px 14px #04372a1a;
+}
+.welcome-actions .welcome-action:first-child:hover {
+  background: #075e42;
+}
+.welcome-action:disabled {
+  cursor: wait;
+}
+.welcome-actions .dialog {
+  text-align: left;
+}
+.welcome-actions .dialog p {
+  font-size: 15px;
+}
+.welcome-actions .dialog a {
+  color: var(--accent);
+  margin: 0 3px;
+}
+.guide {
+  max-width: 1032px;
+  margin-block: clamp(70px, 8vw, 126px);
+}
+.guide h2 {
+  margin: 0;
+  font-size: clamp(28px, 2.5vw, 40px);
+  letter-spacing: -0.045em;
+  line-height: 1.35;
+}
+.guide section {
+  scroll-margin-top: 40px;
+}
+#start {
+  text-align: center;
+}
+.welcome-steps {
+  margin: 54px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: clamp(36px, 5.5vw, 82px);
+}
+.welcome-steps h3 {
+  font-size: 20px;
+  letter-spacing: -0.02em;
+  margin: 19px 0 10px;
+}
+.guide p {
+  font-size: 15px;
+}
+#faq {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 32px;
+  margin-top: clamp(72px, 7.2vw, 120px);
+  border-top: 1px solid var(--line);
+  padding-top: clamp(50px, 5vw, 80px);
+}
+.guide details {
+  border-bottom: 1px solid var(--line);
+}
+.guide summary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  cursor: pointer;
+  font-size: 17px;
+  font-weight: 600;
+  padding-block: 22px;
+}
+.guide summary::-webkit-details-marker {
+  display: none;
+}
+.guide summary svg {
+  flex: none;
+}
+.guide details:first-child summary {
+  padding-top: 9px;
+}
+.guide details[open] svg {
+  transform: rotate(45deg);
+}
+.guide details p {
+  max-width: 64ch;
+  padding-bottom: 23px;
+}
+.welcome-footer {
+  gap: 32px;
+  padding-block: 32px;
+  border-top: 1px solid var(--line);
+}
+.welcome-footer .brand {
+  margin-right: auto;
+}
+@media (min-width: 1800px) {
+  .welcome-scenery {
+    background-size: 100% auto;
+    background-position: center 61%;
+  }
+}
+@media (max-width: 1000px) {
+  .welcome-page {
+    --intro-height: 270px;
+    --overlap: 205px;
+  }
+  .welcome-intro h1 {
+    font-size: 5.5vw;
+  }
+  .welcome-intro p {
+    font-size: 15px;
+  }
+  .welcome-balloon {
+    right: 9%;
+    top: 17%;
+  }
+}
+@media (max-width: 740px) {
+  .welcome-page {
+    --header-height: 68px;
+    --intro-height: clamp(374px, 81vw, 450px);
+    --overlap: 36px;
+  }
+  .welcome-scenery {
+    background-size: 100% auto;
+    background-color: #bdeafa;
+  }
+  .welcome-balloon {
+    right: 7%;
+    top: 27%;
+    width: clamp(34px, 6vw, 41px);
+  }
+  .welcome-header .brand {
+    font-size: 21px;
+  }
+  .welcome-header .brand img {
+    width: 28px;
+    height: 28px;
+  }
+  .welcome-menu {
+    display: flex;
+    width: 42px;
+    height: 42px;
+    justify-content: center;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+    margin-right: -10px;
+  }
+  .welcome-header nav {
+    position: absolute;
+    top: calc(100% - 5px);
+    right: 0;
+    min-width: 166px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 6px;
+    border: 1px solid #b8d5d9;
+    border-radius: 12px;
+    background: white;
+    box-shadow: 0 12px 24px #12363914;
+  }
+  .welcome-header nav[data-expanded="false"] {
+    display: none;
+  }
+  .welcome-header nav a {
+    padding: 14px;
+    border-left: 0;
+  }
+  .welcome-intro {
+    padding-top: 29px;
+  }
+  .welcome-intro h1 {
+    font-size: clamp(35px, 9.5vw, 50px);
+    line-height: 1.26;
+  }
+  .welcome-intro h1 span {
+    display: block;
+  }
+  .welcome-intro > p span {
+    display: block;
+  }
+  .welcome-intro p {
+    max-width: 21em;
+    line-height: 1.7;
+    margin-top: 16px;
+    text-wrap: balance;
+  }
+  .welcome-actions {
+    gap: 10px;
+    margin-top: 23px;
+  }
+  .welcome-actions .welcome-action {
+    gap: 7px;
+    font-size: 14px;
+    min-height: 46px;
+    padding: 0 clamp(10px, 4vw, 21px);
+  }
+  .welcome-steps {
+    grid-template-columns: 1fr;
+    gap: 37px;
+    margin-top: 38px;
+  }
+  .welcome-steps li {
+    max-width: 20em;
+    margin: auto;
+  }
+  .welcome-steps h3 {
+    margin: 11px 0 6px;
+    font-size: 18px;
+  }
+  #faq {
+    display: block;
+  }
+  #faq > div {
+    margin-top: 22px;
+  }
+  .guide summary {
+    font-size: 16px;
+  }
+  .welcome-footer {
+    flex-wrap: wrap;
+    gap: 16px 27px;
+  }
+  .welcome-footer .brand {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 360px) {
+  .welcome-intro {
+    padding-inline: 10px;
+  }
+  .welcome-actions .welcome-action {
+    padding-inline: 9px;
+    font-size: 13px;
+  }
+  .welcome-balloon {
+    right: 4%;
+    width: 30px;
+  }
+}

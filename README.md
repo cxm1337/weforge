@@ -19,17 +19,25 @@ npm run dev
 
 按 Ctrl+C 结束网页、API 和 Runner。数据库保留在后台，下次启动可继续使用。
 
-浏览器访问终端显示的地址，默认是 `http://127.0.0.1:5173`。状态页可刷新 API、PostgreSQL 和 Runner 的检查结果。也可访问 `http://127.0.0.1:3001/api/healthz` 和 `http://127.0.0.1:3001/api/readyz`。
+浏览器访问终端显示的地址，默认是 `http://127.0.0.1:5173`。访客会看到使用指南，已登录的成员会进入工作区列表。随时可打开 `/welcome` 重看指南，或在 `/status` 刷新 API、PostgreSQL 和 Runner 的检查结果。也可访问 `http://127.0.0.1:3001/api/healthz` 和 `http://127.0.0.1:3001/api/readyz`。
 
 如果已有 PostgreSQL，将 `DATABASE_URL` 指向开发数据库，再运行 `npm run dev -- --external-db`。API 首次就绪检查、登录请求或协作连接会创建所需表。可在 `infra/dev/.env` 配置端口，修改 `POSTGRES_PORT` 或 `RUNNER_PORT` 时同步更新对应 URL。
+
+### 免登录体验双人编辑
+
+只想试用编辑器时，安装依赖后运行 `npm run dev:web` 即可。打开首页，从 TypeScript、CSS 或 Markdown 示例中选一个，点击「体验双人编辑」。
+
+1. 在 Mia 和 Leo 两边分别输入文字，点击 Mia 的撤销按钮，确认 Leo 的修改仍在。
+2. 点击「模拟断网」，分别修改两边的内容，再点击「恢复连接」查看合并结果。
+3. 点击「重置示例」从头开始。两个编辑器各自维护一份内存中的 Yjs 文档，改动只在当前页面同步，关闭示例后清空。
 
 ### 启用 GitHub 登录（可选）
 
 1. 在 GitHub 的 Developer settings → OAuth Apps 创建本地开发用的 OAuth App。Homepage URL 填 `http://127.0.0.1:5173`，Authorization callback URL 填 `http://127.0.0.1:5173/api/v1/auth/github/callback`。
 2. 在本机 `infra/dev/.env` 中填入 `GITHUB_CLIENT_ID` 和 `GITHUB_CLIENT_SECRET`，设置 `GITHUB_ORGANIZATION=weteam-dev`、`APP_ORIGIN=http://127.0.0.1:5173`，然后重启开发服务。如果网页使用其他端口，同步修改这两个 GitHub 地址和 `APP_ORIGIN`。
-3. 用浏览器打开 `http://127.0.0.1:5173/api/v1/auth/github`。允许读取组织成员身份后，已加入组织的成员会回到首页。打开 `/api/v1/auth/session` 可以看到当前用户名。组织启用了第三方应用限制时，需由组织所有者批准这个 OAuth App。
+3. 在首页选择「使用 GitHub 登录」。允许读取组织成员身份后，已加入组织的成员会进入工作区列表。从分享链接登录时，浏览器会返回原工作区和选中的文件。打开 `/api/v1/auth/session` 可以看到当前用户名。组织启用了第三方应用限制时，需由组织所有者批准这个 OAuth App。
 
-省略 OAuth 凭据仍可使用服务状态页。组织资格在登录时检查，会话有效期为 8 小时，退出会立即撤销当前会话。接口约定见[登录与会话](docs/decisions/0003-github-session.md)。
+登录暂不可用时，可在「登录帮助」里查看配置说明并重试。组织资格在登录时检查，会话有效期为 8 小时，退出会立即撤销当前会话。接口约定见[登录与会话](docs/decisions/0003-github-session.md)。
 
 ### 试用双人编辑
 
