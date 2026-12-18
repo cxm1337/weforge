@@ -1,21 +1,11 @@
 import { FileCode2, LockKeyhole } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api.js";
-import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker.js?worker";
-import "monaco-editor/esm/vs/editor/browser/coreCommands.js";
-import "monaco-editor/esm/vs/editor/contrib/find/browser/findController.js";
-import "monaco-editor/esm/vs/basic-languages/css/css.contribution.js";
-import "monaco-editor/esm/vs/basic-languages/html/html.contribution.js";
-import "monaco-editor/esm/vs/basic-languages/javascript/javascript.contribution.js";
-import "monaco-editor/esm/vs/basic-languages/markdown/markdown.contribution.js";
-import "monaco-editor/esm/vs/basic-languages/typescript/typescript.contribution.js";
-import { MonacoBinding } from "y-monaco";
 import * as Y from "yjs";
 import type { WorkspaceRole } from "@weforge/protocol/workspaces";
+import { createDocumentEditor } from "./document-editor";
 import { openEditorSession, type EditorState } from "./editor-session";
 import "./editor.css";
-
-globalThis.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
 interface EditorProps {
   workspaceId: string;
@@ -55,41 +45,12 @@ export function WorkspaceEditor({
 
   useEffect(() => {
     const doc = new Y.Doc();
-    const content = doc.getText("content");
-    const model = monaco.editor.createModel("");
-    // All Y.Text indexes count one unit for a newline, including on Windows.
-    model.setEOL(monaco.editor.EndOfLineSequence.LF);
-    const editor = monaco.editor.create(host.current!, {
-      model,
+    const { editor, dispose } = createDocumentEditor(host.current!, doc, {
       readOnly: true,
-      automaticLayout: true,
       ariaLabel: "文件编辑器",
-      minimap: { enabled: false },
-      fontSize: 14,
-      lineHeight: 23,
-      fontFamily: 'Consolas, "Liberation Mono", monospace',
-      lineNumbersMinChars: 3,
-      scrollBeyondLastLine: false,
-      tabSize: 2,
-      padding: { top: 14, bottom: 14 },
-      overviewRulerLanes: 0,
-      renderLineHighlight: "gutter",
     });
     instance.current = editor;
-    const binding = new MonacoBinding(content, model, new Set([editor]));
-    const undo = new Y.UndoManager(content, {
-      trackedOrigins: new Set([binding]),
-    });
-    // Route every Monaco undo entry point through the personal Yjs history.
     let writable = false;
-    model.undo = () => {
-      if (writable) undo.undo();
-    };
-    model.redo = () => {
-      if (writable) undo.redo();
-    };
-    model.canUndo = () => writable && undo.canUndo();
-    model.canRedo = () => writable && undo.canRedo();
 
     const close = openEditorSession(
       workspaceId,
@@ -109,10 +70,7 @@ export function WorkspaceEditor({
     return () => {
       close();
       dirtyCallback.current?.(false);
-      undo.destroy();
-      binding.destroy();
-      editor.dispose();
-      model.dispose();
+      dispose();
       doc.destroy();
       instance.current = null;
     };

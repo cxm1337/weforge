@@ -6,22 +6,18 @@ import {
   FileCode2,
   FilePlus2,
   Folder,
-  FolderOpen,
   Github,
   Plus,
   RefreshCw,
   Users,
-  X,
 } from "lucide-react";
 import {
   lazy,
   Suspense,
   useEffect,
-  useId,
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import {
   createFileSchema,
@@ -35,7 +31,9 @@ import {
   type WorkspaceRole,
 } from "@weforge/protocol/workspaces";
 import { ApiError, errorMessage, request, useResource } from "./workspace-api";
-import { rememberWorkspace } from "./account";
+import { githubLoginPath, rememberWorkspace } from "./account";
+import { Dialog } from "./dialog";
+import folder from "./art/folder.png";
 
 const WorkspaceEditor = lazy(async () => ({
   default: (await import("./editor")).WorkspaceEditor,
@@ -66,7 +64,7 @@ function RequestError({ error, retry }: { error: unknown; retry: () => void }) {
       {error instanceof ApiError && error.status === 401 ? (
         <a
           className="button"
-          href="/api/v1/auth/github"
+          href={githubLoginPath}
           onClick={rememberWorkspace}
         >
           重新登录
@@ -78,49 +76,6 @@ function RequestError({ error, retry }: { error: unknown; retry: () => void }) {
         </button>
       )}
     </div>
-  );
-}
-
-function Dialog({
-  title,
-  onClose,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const id = useId();
-  useEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
-    return () => dialog.close();
-  }, []);
-  return (
-    <dialog
-      className="dialog"
-      ref={ref}
-      aria-labelledby={id}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-    >
-      <div className="dialog-heading">
-        <h2 id={id}>{title}</h2>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="关闭"
-          title="关闭"
-          onClick={onClose}
-        >
-          <X size={18} aria-hidden="true" />
-        </button>
-      </div>
-      {children}
-    </dialog>
   );
 }
 
@@ -203,7 +158,7 @@ function CreateDialog({
   );
 }
 
-export function Dashboard() {
+export function Dashboard({ login }: { login: string }) {
   const { data, error, refresh } = useResource<{ workspaces: Workspace[] }>(
     workspacesPath,
   );
@@ -220,12 +175,16 @@ export function Dashboard() {
       <div className="section-heading">
         <div>
           <h1>我的工作区</h1>
-          {data && <p className="subtle">{data.workspaces.length} 个工作区</p>}
+          {data && data.workspaces.length > 0 && (
+            <p className="subtle">{data.workspaces.length} 个工作区</p>
+          )}
         </div>
-        <button className="button primary" onClick={() => setCreating(true)}>
-          <Plus size={17} aria-hidden="true" />
-          创建工作区
-        </button>
+        {data?.workspaces.length !== 0 && (
+          <button className="button primary" onClick={() => setCreating(true)}>
+            <Plus size={17} aria-hidden="true" />
+            创建工作区
+          </button>
+        )}
       </div>
       {error && <RequestError error={error} retry={refresh} />}
       {!error && !data && <p role="status">正在获取工作区…</p>}
@@ -258,10 +217,28 @@ export function Dashboard() {
             </ul>
           </div>
         ) : (
-          <div className="empty">
-            <FolderOpen size={34} strokeWidth={1.4} aria-hidden="true" />
-            <h2>还没有工作区</h2>
-            <p>创建你的第一个工作区，或请所有者用你的 GitHub 用户名添加你。</p>
+          <div className="empty first-workspace">
+            <img src={folder} width="64" height="56" alt="" />
+            <h2>创建你的第一个工作区</h2>
+            <p>从 README.md 开始，写下想法，再邀请队友一起编辑。</p>
+            <button
+              className="button primary"
+              onClick={() => setCreating(true)}
+            >
+              <Plus size={17} aria-hidden="true" />
+              创建工作区
+            </button>
+            <p>
+              要加入已有工作区？请所有者添加 <strong>@{login}</strong>，然后
+              <button
+                type="button"
+                className="refresh-workspaces"
+                onClick={refresh}
+              >
+                刷新列表
+              </button>
+              。
+            </p>
           </div>
         ))}
       {creating && (

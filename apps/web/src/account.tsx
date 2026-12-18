@@ -2,6 +2,7 @@ import { Github, LogOut } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const authPath = "/api/v1/auth";
+export const githubLoginPath = authPath + "/github";
 const timeoutMs = 5_000;
 
 export type Session =
@@ -29,6 +30,7 @@ function readSession(payload: unknown): Session {
 
 export function useSession() {
   const [session, setSession] = useState<Session>({ kind: "loading" });
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -51,9 +53,14 @@ export function useSession() {
     }
     void loadSession();
     return () => controller.abort();
-  }, []);
+  }, [attempt]);
 
-  return { session, setSession };
+  function retry() {
+    setSession({ kind: "loading" });
+    setAttempt((value) => value + 1);
+  }
+  const initialCheck = attempt === 0 && session.kind === "loading";
+  return { session, setSession, retry, initialCheck };
 }
 
 const returnPathKey = "weforge.loginReturn";
@@ -72,17 +79,42 @@ export function rememberWorkspace() {
   }
 }
 
-export function restoreWorkspace() {
+function takeWorkspacePath() {
   try {
     const saved = sessionStorage.getItem(returnPathKey);
     sessionStorage.removeItem(returnPathKey);
-    if (!saved || location.pathname !== "/") return;
+    if (!saved) return;
     const url = new URL(saved, location.origin);
     if (url.origin === location.origin && workspacePath.test(url.pathname))
-      location.replace(url.pathname + url.search);
+      return url.pathname + url.search;
   } catch {
     /* Without a return path the dashboard is still available. */
   }
+}
+
+export function restoreWorkspace() {
+  if (location.pathname !== "/") return;
+  const saved = takeWorkspacePath();
+  if (saved) location.replace(saved);
+}
+
+const loginMessages = new Map([
+  ["CANCELLED", "你已取消 GitHub 授权，随时可以重新登录。"],
+  ["INVALID_STATE", "这次登录请求已失效，请从当前页面重新登录。"],
+  ["FORBIDDEN", "未能确认组织成员身份，请使用已加入该组织的 GitHub 账号登录。"],
+  ["UNAVAILABLE", "登录服务暂不可用，请稍后重试或查看服务状态。"],
+]);
+
+export function consumeLoginMessage() {
+  if (location.pathname !== "/welcome") return;
+  const reason = new URLSearchParams(location.search).get("loginError");
+  if (!reason) return;
+  const message = loginMessages.get(reason);
+  if (message) {
+    // A retry should start from the original invitation, including its file.
+    history.replaceState(null, "", takeWorkspacePath() ?? "/welcome");
+  }
+  return message;
 }
 
 export function Account({
@@ -128,7 +160,7 @@ export function Account({
       {session.kind === "signedOut" && (
         <a
           className="button primary"
-          href={`${authPath}/github`}
+          href={githubLoginPath}
           onClick={rememberWorkspace}
         >
           <Github aria-hidden="true" size={16} />

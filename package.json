@@ -13,7 +13,7 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "test:collab": "node --test apps/server/test/*.test.ts",
+    "test:collab": "node --test apps/server/test/*.test.ts apps/web/test/*.test.ts",
     "dev:web": "npm run dev --workspace @weforge/web --",
     "dev:server": "node --watch --env-file-if-exists=infra/dev/.env apps/server/src/index.ts",
     "start:server": "node --env-file-if-exists=infra/dev/.env apps/server/src/index.ts",

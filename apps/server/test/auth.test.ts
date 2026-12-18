@@ -274,3 +274,33 @@ test("absent or pending membership and upstream failure cannot issue a session",
   }
   assert.equal(f.exchanges(), 3);
 });
+
+test("browser login failures return to the guide with only a known reason", async (t) => {
+  const f = await fixture(t);
+  for (const [status, query, reason] of [
+    [200, "error=access_denied&error_description=private", "CANCELLED"],
+    [200, "state=second-state", "INVALID_STATE"],
+    [404, "code=test-code", "FORBIDDEN"],
+    [503, "code=test-code", "UNAVAILABLE"],
+  ] as const) {
+    f.membership(status, "missing");
+    const { state, cookie } = await f.start();
+    const response = await f.request(
+      prefix + "/github/callback?state=" + state + "&" + query,
+      { headers: { cookie, accept: "text/html,application/xhtml+xml" } },
+    );
+    assert.equal(response.status, 303);
+    assert.equal(
+      response.headers.get("location"),
+      "/welcome?loginError=" + reason,
+    );
+    assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.ok(
+      !response.headers
+        .getSetCookie()
+        .some((value) => value.startsWith("weforge_session=")),
+    );
+  }
+  assert.equal(f.exchanges(), 2);
+});

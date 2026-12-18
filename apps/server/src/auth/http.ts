@@ -54,9 +54,23 @@ export function createAuthHandler(
       response.setHeader("Allow", method);
       return fail(response, 405, "METHOD_NOT_ALLOWED");
     }
+    function loginFailure(
+      status: number,
+      reason: "CANCELLED" | "INVALID_STATE" | "FORBIDDEN" | "UNAVAILABLE",
+    ) {
+      const loginPage =
+        path === prefix + "github" || path === prefix + "github/callback";
+      if (loginPage && request.headers.accept?.includes("text/html")) {
+        response.writeHead(303, { Location: "/welcome?loginError=" + reason });
+        response.end();
+        return;
+      }
+      fail(response, status, reason === "CANCELLED" ? "FORBIDDEN" : reason);
+    }
+
     const previous = sessionToken(request.headers.cookie);
     try {
-      if (!pool || !config) return fail(response, 503, "UNAVAILABLE");
+      if (!pool || !config) return loginFailure(503, "UNAVAILABLE");
       if (
         path === prefix + "logout" &&
         request.headers.origin !== config.origin
@@ -93,17 +107,21 @@ export function createAuthHandler(
       const states = params.getAll("state");
       const binding = readCookie(request.headers.cookie, bindingName);
       if (!binding || states.length !== 1)
-        return fail(response, 400, "INVALID_STATE");
+        return loginFailure(400, "INVALID_STATE");
       const verifier = await consumeLoginAttempt(pool, states[0], binding);
-      if (!verifier) return fail(response, 400, "INVALID_STATE");
+      if (!verifier) return loginFailure(400, "INVALID_STATE");
       const clearBinding = cookie(bindingName, "", 0, config);
       response.setHeader("Set-Cookie", clearBinding);
-      if (params.has("error")) return fail(response, 403, "FORBIDDEN");
+      if (params.has("error"))
+        return loginFailure(
+          403,
+          params.get("error") === "access_denied" ? "CANCELLED" : "FORBIDDEN",
+        );
       const codes = params.getAll("code");
       if (codes.length !== 1 || !codes[0] || codes[0].length > 1024)
-        return fail(response, 400, "INVALID_STATE");
+        return loginFailure(400, "INVALID_STATE");
       const user = await githubMember(config, codes[0], verifier, fetchImpl);
-      if (!user) return fail(response, 403, "FORBIDDEN");
+      if (!user) return loginFailure(403, "FORBIDDEN");
       const token = await createSession(pool, user, previous);
       response.setHeader("Set-Cookie", [
         clearBinding,
@@ -112,7 +130,7 @@ export function createAuthHandler(
       response.writeHead(302, { Location: config.origin + "/" });
       response.end();
     } catch {
-      fail(response, 503, "UNAVAILABLE");
+      loginFailure(503, "UNAVAILABLE");
     }
   };
 }

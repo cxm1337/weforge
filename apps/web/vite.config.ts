@@ -15,6 +15,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    // Pre-bundle the demo's dynamic imports together to keep one Yjs instance.
+    optimizeDeps: { include: ["yjs", "y-monaco", "y-protocols/awareness"] },
     envDir,
     server: { host: "127.0.0.1", proxy },
     preview: { host: "127.0.0.1", proxy },

@@ -1,22 +1,51 @@
-import { Activity, Layers3 } from "lucide-react";
+import { Activity } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Account, restoreWorkspace, useSession } from "./account";
+import {
+  Account,
+  consumeLoginMessage,
+  restoreWorkspace,
+  useSession,
+} from "./account";
+import { Brand } from "./brand";
 import { ServiceStatus } from "./status";
+import { Welcome } from "./welcome";
 import { Dashboard, WorkspacePage } from "./workspace";
 import "./style.css";
 
+const loginMessage = consumeLoginMessage();
+
 function App() {
-  const { session, setSession } = useSession();
+  const { session, setSession, retry, initialCheck } = useSession();
   const [dirty, setDirty] = useState(false);
   const workspace = /^\/workspaces\/([\da-f-]+)\/?$/i.exec(location.pathname);
-  const dashboard =
-    location.pathname === "/" || location.pathname === "/workspaces";
-  const status = location.pathname === "/status";
+  const path = location.pathname.replace(/\/$/, "") || "/";
+  const dashboard = path === "/" || path === "/workspaces";
+  const status = path === "/status";
+  // Keep the guide open on retries, but don't flash it when opening a file.
+  const welcome =
+    path === "/welcome" ||
+    ((dashboard || !!workspace) &&
+      session.kind !== "signedIn" &&
+      (path === "/" || !initialCheck));
 
   useEffect(() => {
     if (session.kind === "signedIn") restoreWorkspace();
   }, [session.kind]);
+
+  useEffect(() => {
+    if (welcome) {
+      document.title = workspace
+        ? "加入共享工作区 · WeForge"
+        : "WeForge · 实时协作开发平台";
+    } else if (status) {
+      document.title = "服务状态 · WeForge";
+    } else if (!workspace) {
+      document.title = dashboard
+        ? "我的工作区 · WeForge"
+        : "页面不存在 · WeForge";
+    }
+  }, [welcome, dashboard, status, workspace?.[1]]);
 
   useEffect(() => {
     // A page restored after a logout in this tab must check its session again.
@@ -27,23 +56,30 @@ function App() {
     return () => window.removeEventListener("pageshow", onShow);
   }, []);
 
+  if (welcome) {
+    return (
+      <Welcome
+        session={session}
+        invited={!!workspace}
+        retry={retry}
+        loginMessage={loginMessage}
+      />
+    );
+  }
+
   return (
     <>
       <header className="topbar">
         <div className="topbar-content">
-          <a href="/" className="brand" aria-label="WeForge 首页">
-            <span className="brand-icon">
-              <Layers3 size={21} aria-hidden="true" />
-            </span>
-            WeForge
-          </a>
+          <Brand />
           <nav aria-label="主导航" className="navigation">
             <a
-              href="/"
+              href="/workspaces"
               aria-current={dashboard || workspace ? "page" : undefined}
             >
               工作区
             </a>
+            <a href="/welcome">使用指南</a>
             <a href="/status" aria-current={status ? "page" : undefined}>
               <Activity size={15} aria-hidden="true" />
               服务状态
@@ -76,25 +112,9 @@ function App() {
             onDirtyChange={setDirty}
           />
         ) : (
-          <Dashboard />
+          <Dashboard login={session.login} />
         )
-      ) : session.kind === "loading" ? (
-        <main className="shell">
-          <p role="status">正在打开工作区…</p>
-        </main>
-      ) : (
-        <main className="shell">
-          <div className="welcome">
-            <h1>{workspace ? "打开共享工作区" : "我的工作区"}</h1>
-            <p>
-              {session.kind === "unavailable"
-                ? "GitHub 登录服务暂不可用。请检查开发服务的登录配置，然后刷新页面。"
-                : "使用组织成员的 GitHub 账号登录后，即可访问你的工作区。"}
-            </p>
-          </div>
-          <ServiceStatus embedded />
-        </main>
-      )}
+      ) : null}
     </>
   );
 }
