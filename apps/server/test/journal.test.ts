@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import { Pool, type PoolClient } from "pg";
 import * as Y from "yjs";
+import { transaction } from "../src/database.ts";
 import {
   CollaborationJournal,
   JournalError,
@@ -176,6 +177,21 @@ test("concurrent append, duplicate and compaction retain a contiguous recovery s
     textFrom(restored.update),
     clientB.getText("content").toString(),
   );
+});
+
+test("API startup on an up-to-date schema need not wait for a recovery snapshot", async () => {
+  const startup = new Pool({ connectionString, lock_timeout: 5_000 });
+  try {
+    await transaction(pool, "snapshot", async (reader) => {
+      // Keep the same table lock as a recovery paused after reading metadata.
+      await reader.query(
+        "SELECT revision FROM weforge_collab.documents LIMIT 0",
+      );
+      await migrateJournal(startup);
+    });
+  } finally {
+    await startup.end();
+  }
 });
 
 test("recovery keeps its original snapshot while compaction removes the rows it needs", async () => {

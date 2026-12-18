@@ -51,7 +51,19 @@ CREATE TABLE IF NOT EXISTS weforge_collab.documents (
 
 -- Older journals only knew file IDs. Expose those IDs as fallback names
 -- without changing the keys referenced by updates, checkpoints or receipts.
-ALTER TABLE weforge_collab.documents ADD COLUMN IF NOT EXISTS name text;
+-- Even ADD COLUMN IF NOT EXISTS queues an exclusive lock behind readers.
+-- The bootstrap advisory lock above serializes this check with other starts.
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_catalog.pg_attribute
+        WHERE attrelid = 'weforge_collab.documents'::regclass
+          AND attname = 'name' AND NOT attisdropped
+    ) THEN
+        ALTER TABLE weforge_collab.documents ADD COLUMN name text;
+    END IF;
+END;
+$$;
 CREATE UNIQUE INDEX IF NOT EXISTS documents_active_name ON weforge_collab.documents
     (workspace_id, COALESCE(name, file_id::text)) WHERE NOT deleted;
 
