@@ -82,7 +82,9 @@ test(
     await startDemo(t);
     const edge =
       process.platform === "win32" && !existsSync(chromium.executablePath());
-    const browser = await chromium.launch(edge ? { channel: "msedge" } : {});
+    const channel =
+      process.env.WEFORGE_BROWSER_CHANNEL || (edge ? "msedge" : undefined);
+    const browser = await chromium.launch({ channel });
     try {
       const errors = [];
       const [mia, leo, sam] = await Promise.all(

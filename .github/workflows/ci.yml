@@ -39,8 +39,10 @@ jobs:
           docker pull node:24-alpine
           WE_FORGE_DOCKER_TEST=1 go test -timeout 120s -run '^TestDockerWorkspace$' -v .
       - name: Verify the local demo in three independent browser contexts
+        env:
+          WEFORGE_BROWSER_CHANNEL: chrome
         run: |
-          npx playwright-core install --with-deps chromium
+          google-chrome --version
           npm run test:demo
       - name: Start local services
         run: |

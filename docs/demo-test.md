@@ -12,7 +12,7 @@ npm run build
 npm run test:demo
 ```
 
-Linux CI 在 `npm ci` 后先运行 `npx playwright-core install --with-deps chromium`。其他没有浏览器的环境可以运行 `npx playwright-core install chromium`。脚本优先使用 Playwright 的 Chromium，Windows 上未安装它时会使用本机 Edge。
+GitHub Actions 使用 Ubuntu 预装的 Chrome，环境变量为 `WEFORGE_BROWSER_CHANNEL=chrome`。其他没有浏览器的环境可以运行 `npx playwright-core install chromium`。脚本优先使用 Playwright 的 Chromium，Windows 上未安装它时会使用本机 Edge。
 
 修改前端后重新执行 `npm run build`。测试从 `apps/web/dist` 加载页面，自行启动 [demo.mjs](../scripts/demo.mjs)，等待该子进程报告就绪。默认使用 `http://127.0.0.1:5196`，无需另开体验服务。端口占用时，可在运行测试前把环境变量 `DEMO_PORT` 设为空闲端口。
 
