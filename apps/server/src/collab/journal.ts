@@ -42,7 +42,7 @@ export class JournalError extends Error {
 }
 
 export async function migrateJournal(pool: Pool): Promise<void> {
-  const scripts = ["schema.sql", "file-tree.sql"];
+  const scripts = ["schema.sql", "file-tree.sql", "runtime.sql"];
   const sql = await Promise.all(
     scripts.map((name) => readFile(new URL(name, import.meta.url), "utf8")),
   );
@@ -150,14 +150,22 @@ export class CollaborationJournal {
   }
 
   async recover(key: DocumentKey): Promise<RecoveryState> {
+    return transaction(this.#pool, "snapshot", (client) =>
+      this.recoverIn(client, key),
+    );
+  }
+
+  // A workspace snapshot must read every file in the same transaction.
+  async recoverIn(
+    client: PoolClient,
+    key: DocumentKey,
+  ): Promise<RecoveryState> {
     const ids = [key.workspaceId, key.fileId];
-    return transaction(this.#pool, "snapshot", async (client) => {
-      const document = await this.#document(client, ids, false);
-      return {
-        revision: BigInt(document.revision),
-        update: await this.#merge(client, ids, document),
-      };
-    });
+    const document = await this.#document(client, ids, false);
+    return {
+      revision: BigInt(document.revision),
+      update: await this.#merge(client, ids, document),
+    };
   }
 
   async compact(key: DocumentKey): Promise<bigint> {

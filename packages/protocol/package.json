@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/health.ts",
     "./collab": "./src/collab.ts",
+    "./runtime": "./src/runtime.ts",
     "./workspaces": "./src/workspaces.ts"
   },
   "scripts": {

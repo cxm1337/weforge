@@ -15,7 +15,7 @@ import {
 } from "@weforge/protocol/workspaces";
 import { sessionIdentity, sessionToken } from "./auth/store.ts";
 import { transaction } from "./database.ts";
-import { fail, sendJson } from "./http.ts";
+import { fail, sendJson, RequestError, readBody } from "./http.ts";
 import { seedNodeTemplate } from "./node-template.ts";
 
 const uuid =
@@ -23,39 +23,6 @@ const uuid =
 const pathPattern = new RegExp(
   `^${workspacesPath}(?:/(${uuid})(?:/(files|members)(?:/(${uuid})/(move|delete|remove))?)?)?$`,
 );
-const maxBodyBytes = 4096;
-
-class RequestError extends Error {
-  readonly status: number;
-  constructor(status: number, code: string) {
-    super(code);
-    this.status = status;
-  }
-}
-
-async function readBody(request: IncomingMessage): Promise<unknown> {
-  if (
-    request.headers["content-type"]?.split(";", 1)[0].trim().toLowerCase() !==
-    "application/json"
-  )
-    throw new RequestError(415, "INVALID_STATE");
-  const chunks: Buffer[] = [];
-  let size = 0;
-  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-    size += chunk.length;
-    if (size > maxBodyBytes) {
-      request.resume();
-      throw new RequestError(413, "RESOURCE_EXHAUSTED");
-    }
-    chunks.push(chunk);
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
-  } catch {
-    throw new RequestError(400, "INVALID_STATE");
-  }
-}
-
 // Early collaboration deployments created memberships and documents without
 // display names. Their immutable IDs remain a usable label in the explorer.
 const selectWorkspace = `

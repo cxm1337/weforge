@@ -6,6 +6,7 @@ import { attachCollaboration } from "./collab/socket.ts";
 import { workspaceAccess } from "./collab/access.ts";
 import { createWorkspaceHandler } from "./workspaces.ts";
 import { sendJson } from "./http.ts";
+import { attachRuntime } from "./runtime/http.ts";
 import { workspacesPath } from "@weforge/protocol/workspaces";
 import {
   healthPaths,
@@ -105,6 +106,7 @@ const server = createServer(async (request, response) => {
     return;
   }
   if (path === workspacesPath || path?.startsWith(workspacesPath + "/")) {
+    if (await runtime.handle(request, response)) return;
     await handleWorkspaces(request, response);
     return;
   }
@@ -126,12 +128,24 @@ const server = createServer(async (request, response) => {
   sendJson(response, result.status === "ready" ? 200 : 503, result);
 });
 
+const runtime = attachRuntime(server, {
+  pool: database,
+  origin: authConfig?.origin,
+  ensureSchema,
+  refresh: (key) => closeCollaboration?.refresh(key),
+});
+
 function collaboration(pool: pg.Pool) {
   const authorize = workspaceAccess(pool);
-  return attachCollaboration(server, pool, async (request, key, client) => {
-    await ensureSchema(pool);
-    return authorize(request, key, client);
-  });
+  return attachCollaboration(
+    server,
+    pool,
+    async (request, key, client) => {
+      await ensureSchema(pool);
+      return authorize(request, key, client);
+    },
+    runtime.skipUpgrade,
+  );
 }
 const closeCollaboration = database && collaboration(database);
 
@@ -140,6 +154,7 @@ server.listen(port, "127.0.0.1", () => {
 });
 
 function shutdown() {
+  runtime.close();
   closeCollaboration?.();
   server.close(() => {
     void database?.end();
