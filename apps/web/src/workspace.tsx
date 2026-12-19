@@ -35,6 +35,7 @@ import { ApiError, errorMessage, request, useResource } from "./workspace-api";
 import { githubLoginPath, rememberWorkspace } from "./account";
 import { Dialog } from "./dialog";
 import { FileDialog, FileList, invalidPath } from "./file-tree";
+import { RuntimePanel } from "./runtime";
 import folder from "./art/folder.png";
 
 const WorkspaceEditor = lazy(async () => ({
@@ -486,10 +487,12 @@ function ShareDialog({
 export function WorkspacePage({
   workspaceId,
   login,
+  demo,
   onDirtyChange,
 }: {
   workspaceId: string;
   login: string;
+  demo?: boolean;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const path = workspacesPath + "/" + encodeURIComponent(workspaceId);
@@ -505,6 +508,7 @@ export function WorkspacePage({
   const [selected, setSelected] = useState(() =>
     new URLSearchParams(location.search).get("file"),
   );
+  const [blockedFile, setBlockedFile] = useState<string | null>(null);
   // Keep the editor mounted even when a refresh reports a deletion or a
   // revoked membership. The user can still copy their unacknowledged edits.
   const [draft, setDraft] = useState<{
@@ -526,6 +530,32 @@ export function WorkspacePage({
   const file = listed ?? draft?.file;
   const detached =
     draft && (!listed || live?.workspace.role !== draft.workspace.role);
+  function selectFile(id: string) {
+    if (id === selected) return;
+    if (draft) {
+      setBlockedFile(id);
+      return;
+    }
+    history.pushState(null, "", workspaceUrl(workspaceId, id));
+    setSelected(id);
+  }
+  useEffect(() => {
+    // Same-document navigations don't trigger beforeunload. Keep a pending
+    // draft mounted even if the user goes back while offline.
+    function onNavigate() {
+      const next = new URLSearchParams(location.search).get("file");
+      if (draft && next !== draft.file.id) {
+        history.replaceState(
+          null,
+          "",
+          workspaceUrl(workspaceId, draft.file.id),
+        );
+        setBlockedFile(next);
+      } else setSelected(next);
+    }
+    window.addEventListener("popstate", onNavigate);
+    return () => window.removeEventListener("popstate", onNavigate);
+  }, [draft, workspaceId]);
   useEffect(() => {
     // Resolve the initial README (or first file) once. A move, a new README
     // or a changed sort order must not silently switch the active document.
@@ -558,7 +588,8 @@ export function WorkspacePage({
           ),
         },
     );
-    if (!draft) location.assign(workspaceUrl(workspaceId, file.id));
+    setFilter("");
+    selectFile(file.id);
   }
   function changeFile(
     previous: WorkspaceFile,
@@ -629,9 +660,30 @@ export function WorkspacePage({
               分享工作区
             </button>
           </div>
+          {live && (
+            <RuntimePanel
+              workspaceId={workspaceId}
+              demo={!!demo}
+              editable={live.workspace.role !== "viewer"}
+              dirty={!!draft}
+              onFilesChanged={refresh}
+            />
+          )}
           {detached && (
             <p className="notice" role="alert">
               文件或权限已变更。请在关闭页面前复制未保存的内容。
+            </p>
+          )}
+          {blockedFile && draft && (
+            <p className="notice" role="status">
+              当前文件还有未保存的修改。请等保存后再切换，或
+              <a
+                href={workspaceUrl(workspaceId, blockedFile)}
+                target="_blank"
+                rel="noopener"
+              >
+                在新标签页打开目标文件
+              </a>
             </p>
           )}
           <div className="workbench">
@@ -685,6 +737,7 @@ export function WorkspacePage({
                   activeId={file?.id}
                   filtering={filtering}
                   href={(id) => workspaceUrl(workspaceId, id)}
+                  onSelect={selectFile}
                   onManage={
                     data.workspace.role === "viewer" ? undefined : setManaged
                   }
@@ -706,6 +759,7 @@ export function WorkspacePage({
                     role={draft?.workspace.role ?? data.workspace.role}
                     login={login}
                     onDirtyChange={(dirty) => {
+                      if (!dirty) setBlockedFile(null);
                       setDraft((prev) =>
                         dirty
                           ? (prev ?? { file, workspace: data.workspace })

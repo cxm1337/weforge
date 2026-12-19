@@ -23,12 +23,14 @@ export function FileList({
   activeId,
   filtering,
   href,
+  onSelect,
   onManage,
 }: {
   files: WorkspaceFile[];
   activeId?: string;
   filtering: boolean;
   href: (id: string) => string;
+  onSelect: (id: string) => void;
   onManage?: (file: WorkspaceFile) => void;
 }) {
   const root = directory();
@@ -72,6 +74,18 @@ export function FileList({
           >
             <a
               href={href(file.id)}
+              onClick={(event) => {
+                if (
+                  event.button !== 0 ||
+                  event.metaKey ||
+                  event.ctrlKey ||
+                  event.shiftKey ||
+                  event.altKey
+                )
+                  return;
+                event.preventDefault();
+                onSelect(file.id);
+              }}
               title={file.name}
               aria-label={file.name}
               aria-current={file.id === activeId ? "page" : undefined}

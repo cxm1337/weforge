@@ -118,6 +118,7 @@ function App() {
           <WorkspacePage
             workspaceId={workspace[1]}
             login={session.login}
+            demo={session.demo}
             onDirtyChange={setDirty}
           />
         ) : (

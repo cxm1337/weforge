@@ -1,0 +1,176 @@
+.runtime-demo,
+.runtime-bar,
+.runtime-state,
+.runtime-actions,
+.runtime-note,
+.shell-bar,
+.shell-control,
+.runtime-demo a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.runtime-demo,
+.runtime-panel {
+  color: var(--muted);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+.runtime-demo,
+.runtime-actions,
+.runtime-bar,
+.shell-bar {
+  flex-wrap: wrap;
+}
+.runtime-demo a,
+.runner-guide {
+  color: var(--green);
+  gap: 4px;
+  text-underline-offset: 3px;
+}
+.runtime-panel {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.runtime-state {
+  gap: 6px;
+  font-weight: 550;
+}
+.runtime-state::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.runtime-state[data-state="running"],
+.runtime-note {
+  color: var(--green);
+}
+.runtime-state[data-state="failed"],
+.runtime-actions .runtime-stop {
+  color: #983d26;
+}
+.runtime-actions {
+  margin-left: auto;
+}
+.runtime-actions .button {
+  font-size: 13px;
+  min-height: 32px;
+  padding: 7px 10px;
+  gap: 6px;
+}
+.runtime-actions .button:disabled {
+  cursor: not-allowed;
+}
+.runtime-bar .icon-button,
+.runtime-note .icon-button {
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+  width: 26px;
+  height: 26px;
+}
+.runtime-hint,
+.runtime-note {
+  margin: 6px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.runtime-note {
+  justify-content: space-between;
+  max-height: 90px;
+  overflow: auto;
+}
+.runtime-conflict p,
+.runtime-conflict li {
+  font-size: 14px;
+}
+.runtime-conflict ul {
+  margin-block: 12px;
+  padding: 0;
+  list-style: none;
+  max-height: 35dvh;
+  overflow: auto;
+}
+.runtime-conflict li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 0;
+  gap: 8px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--line);
+}
+.runtime-conflict li strong {
+  color: #935722;
+  font-weight: 550;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.runtime-shell {
+  margin-top: 10px;
+  background: #142820;
+  color: #e1f3eb;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.shell-bar {
+  padding: 6px 9px;
+  background: #203b30;
+  gap: 4px 8px;
+}
+.shell-title {
+  font-weight: 550;
+}
+.shell-message {
+  color: #f3d09d;
+  flex: 1;
+}
+.shell-control {
+  color: inherit;
+  border: 1px solid #ffffff36;
+  border-radius: 5px;
+  background: transparent;
+  padding: 5px 8px;
+  min-height: 28px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.shell-control:hover,
+.shell-control:focus-visible {
+  background: #345747;
+}
+.shell-control:focus-visible {
+  outline: 2px solid #99efd1;
+}
+.shell-host {
+  margin: 10px;
+  height: clamp(155px, 24dvh, 310px);
+  min-width: 0;
+}
+@media (min-width: 681px) {
+  .runtime-panel ~ .workbench {
+    height: clamp(350px, calc(100dvh - 300px), 1200px);
+  }
+  .runtime-panel[data-expanded="true"] ~ .workbench {
+    height: clamp(280px, calc(76dvh - 370px), 1200px);
+  }
+}
+@media (max-width: 680px) {
+  .runtime-actions:not(:empty) {
+    width: 100%;
+    gap: 6px;
+    margin-left: 0;
+  }
+  .runtime-actions .button {
+    flex: 1 1 42%;
+  }
+  .shell-message:not(:empty) {
+    flex: 1 0 100%;
+    order: 1;
+  }
+}

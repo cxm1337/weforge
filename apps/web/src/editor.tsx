@@ -55,6 +55,9 @@ export function WorkspaceEditor({
       doc,
       {
         readOnly: true,
+        // Monaco's pending word lookup rejects on dispose during a fast file
+        // switch. Selection highlighting and syntax coloring stay enabled.
+        occurrencesHighlight: "off",
         unicodeHighlight: { ambiguousCharacters: false },
         wordWrap: "bounded",
         wordWrapColumn: 120,
