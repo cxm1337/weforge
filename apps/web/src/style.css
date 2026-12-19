@@ -360,7 +360,11 @@ body {
   color: #a4442e;
 }
 .status-summary {
-  gap: 6px;
+  gap: 4px 6px;
+  flex-wrap: wrap;
+}
+.status-checked-at {
+  white-space: nowrap;
 }
 .notice {
   display: flex;
