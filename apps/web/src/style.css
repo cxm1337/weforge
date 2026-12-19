@@ -463,6 +463,40 @@ body {
 .file-filter input::placeholder {
   color: #718078;
 }
+.file-filter input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.file-filter-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  flex-shrink: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.file-filter-clear:hover {
+  color: #274439;
+  background: #eaf1ed;
+}
+.file-filter-clear:focus-visible {
+  outline: 2px solid #14845e;
+  outline-offset: 1px;
+}
+.file-filter-count,
+.file-filter-current {
+  margin: 6px 15px 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
 .file-filter-empty {
   margin: 0;
   padding: 14px 15px;
