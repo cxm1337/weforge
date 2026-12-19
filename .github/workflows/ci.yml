@@ -48,7 +48,7 @@ jobs:
         env:
           WEFORGE_BROWSER_CHANNEL: chrome
         run: |
-          npm run build:playground
+          npm run build:playground || { echo "::error::Offline build failed"; exit 1; }
           npm run test:playground
       - name: Upload the standalone browser demo
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
