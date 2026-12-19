@@ -194,6 +194,22 @@ test("API startup on an up-to-date schema need not wait for a recovery snapshot"
   }
 });
 
+test("schema checks do not block active writers or take index-build locks on existing tables", async () => {
+  const startup = new Pool({ connectionString, lock_timeout: 1500 });
+  try {
+    await transaction(pool, "write", async (writer) => {
+      // Simulate an in-flight import. These are the table locks acquired by
+      // normal DML. Reissuing CREATE INDEX IF NOT EXISTS still conflicts.
+      await writer.query(`LOCK TABLE weforge_collab.runtime_operations,
+        weforge_collab.documents, weforge_collab.memberships,
+        weforge_collab.sessions, weforge_collab.oauth_attempts IN ROW EXCLUSIVE MODE`);
+      await migrateJournal(startup);
+    });
+  } finally {
+    await startup.end();
+  }
+});
+
 test("recovery keeps its original snapshot while compaction removes the rows it needs", async () => {
   const key = await newDocument();
   const doc = new Y.Doc();

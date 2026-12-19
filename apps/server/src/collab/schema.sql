@@ -9,7 +9,6 @@ CREATE TABLE IF NOT EXISTS weforge_collab.oauth_attempts (
     verifier text NOT NULL,
     expires_at timestamptz NOT NULL
 );
-CREATE INDEX IF NOT EXISTS oauth_attempts_expiry ON weforge_collab.oauth_attempts (expires_at);
 
 CREATE TABLE IF NOT EXISTS weforge_collab.github_users (
     user_id uuid PRIMARY KEY,
@@ -22,7 +21,6 @@ CREATE TABLE IF NOT EXISTS weforge_collab.sessions (
     user_id uuid NOT NULL,
     expires_at timestamptz NOT NULL
 );
-CREATE INDEX IF NOT EXISTS sessions_expiry ON weforge_collab.sessions (expires_at);
 
 CREATE TABLE IF NOT EXISTS weforge_collab.memberships (
     workspace_id uuid NOT NULL,
@@ -30,7 +28,6 @@ CREATE TABLE IF NOT EXISTS weforge_collab.memberships (
     role text NOT NULL CHECK (role IN ('owner', 'editor', 'viewer')),
     PRIMARY KEY (workspace_id, user_id)
 );
-CREATE INDEX IF NOT EXISTS memberships_user ON weforge_collab.memberships (user_id);
 
 CREATE TABLE IF NOT EXISTS weforge_collab.workspaces (
     workspace_id uuid PRIMARY KEY,
@@ -64,8 +61,6 @@ BEGIN
     END IF;
 END;
 $$;
-CREATE UNIQUE INDEX IF NOT EXISTS documents_active_name ON weforge_collab.documents
-    (workspace_id, COALESCE(name, file_id::text)) WHERE NOT deleted;
 
 CREATE TABLE IF NOT EXISTS weforge_collab.updates (
     workspace_id uuid NOT NULL,
@@ -87,3 +82,24 @@ CREATE TABLE IF NOT EXISTS weforge_collab.receipts (
     FOREIGN KEY (workspace_id, file_id)
         REFERENCES weforge_collab.documents (workspace_id, file_id)
 );
+
+-- Even CREATE INDEX IF NOT EXISTS takes SHARE on the table before it
+-- checks whether the index exists. Under the bootstrap advisory lock we
+-- can skip the DDL entirely when writers are already using the schema.
+DO $$
+BEGIN
+    IF to_regclass('weforge_collab.oauth_attempts_expiry') IS NULL THEN
+        CREATE INDEX oauth_attempts_expiry ON weforge_collab.oauth_attempts (expires_at);
+    END IF;
+    IF to_regclass('weforge_collab.sessions_expiry') IS NULL THEN
+        CREATE INDEX sessions_expiry ON weforge_collab.sessions (expires_at);
+    END IF;
+    IF to_regclass('weforge_collab.memberships_user') IS NULL THEN
+        CREATE INDEX memberships_user ON weforge_collab.memberships (user_id);
+    END IF;
+    IF to_regclass('weforge_collab.documents_active_name') IS NULL THEN
+        CREATE UNIQUE INDEX documents_active_name ON weforge_collab.documents
+            (workspace_id, COALESCE(name, file_id::text)) WHERE NOT deleted;
+    END IF;
+END;
+$$;

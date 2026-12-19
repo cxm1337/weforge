@@ -10,5 +10,13 @@ CREATE TABLE IF NOT EXISTS weforge_collab.runtime_operations (
     result jsonb,
     PRIMARY KEY (workspace_id,request_id)
 );
-CREATE UNIQUE INDEX IF NOT EXISTS runtime_by_workspace_sequence ON weforge_collab.runtime_operations
-    (workspace_id,operation_sequence DESC);
+
+-- As in schema.sql, avoid taking a SHARE lock during normal restarts.
+DO $$
+BEGIN
+    IF to_regclass('weforge_collab.runtime_by_workspace_sequence') IS NULL THEN
+        CREATE UNIQUE INDEX runtime_by_workspace_sequence ON weforge_collab.runtime_operations
+            (workspace_id,operation_sequence DESC);
+    END IF;
+END;
+$$;
