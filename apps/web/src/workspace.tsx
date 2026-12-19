@@ -9,6 +9,7 @@ import {
   Github,
   Plus,
   RefreshCw,
+  Search,
   Users,
 } from "lucide-react";
 import {
@@ -427,10 +428,16 @@ export function WorkspacePage({
   const path = workspacesPath + "/" + encodeURIComponent(workspaceId);
   const { data, setData, error, refresh } = useResource<WorkspaceDetail>(path);
   const [dialog, setDialog] = useState<"share" | "file" | null>(null);
+  const [filter, setFilter] = useState("");
   const selected = new URLSearchParams(location.search).get("file");
   const file = selected
     ? data?.files.find((item) => item.id === selected)
     : (data?.files.find((item) => item.name === "README.md") ?? data?.files[0]);
+  const keyword = filter.trim().toLowerCase();
+  const visibleFiles =
+    data?.files.filter((item) => item.name.toLowerCase().includes(keyword)) ??
+    [];
+  const filtering = keyword.length > 0;
   useEffect(() => {
     if (data)
       document.title = [file?.name, data.workspace.name, "WeForge"]
@@ -513,19 +520,43 @@ export function WorkspacePage({
                   )}
                 </div>
               </div>
-              <nav aria-label="文件列表" className="file-links">
-                {data.files.map((item) => (
-                  <a
-                    key={item.id}
-                    href={workspaceUrl(workspaceId, item.id)}
-                    aria-current={item.id === file?.id ? "page" : undefined}
-                    title={item.name}
-                  >
-                    <FileCode2 size={16} aria-hidden="true" />
-                    <span>{item.name}</span>
-                  </a>
-                ))}
-              </nav>
+              <label className="file-filter">
+                <Search size={14} aria-hidden="true" />
+                <input
+                  type="search"
+                  value={filter}
+                  placeholder="筛选文件"
+                  aria-label="按文件名筛选"
+                  autoComplete="off"
+                  spellCheck={false}
+                  onChange={(event) => setFilter(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.preventDefault();
+                      setFilter("");
+                    }
+                  }}
+                />
+              </label>
+              {visibleFiles.length > 0 ? (
+                <nav aria-label="文件列表" className="file-links">
+                  {visibleFiles.map((item) => (
+                    <a
+                      key={item.id}
+                      href={workspaceUrl(workspaceId, item.id)}
+                      aria-current={item.id === file?.id ? "page" : undefined}
+                      title={item.name}
+                    >
+                      <FileCode2 size={16} aria-hidden="true" />
+                      <span>{item.name}</span>
+                    </a>
+                  ))}
+                </nav>
+              ) : filtering ? (
+                <p className="file-filter-empty" role="status">
+                  没有匹配的文件
+                </p>
+              ) : null}
             </aside>
             <div className="editor-slot">
               {file ? (
