@@ -7,7 +7,15 @@ import {
 } from "@weforge/protocol";
 
 type Status =
-  { kind: "loading" | "offline" } | { kind: "checked"; value: ApiReadiness };
+  | { kind: "loading" }
+  | { kind: "offline"; checkedAt: Date }
+  | { kind: "checked"; value: ApiReadiness; checkedAt: Date };
+
+function formatLocalTime(date: Date) {
+  return [date.getHours(), date.getMinutes(), date.getSeconds()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join(":");
+}
 
 export function ServiceStatus() {
   const [status, setStatus] = useState<Status>({ kind: "loading" });
@@ -20,7 +28,7 @@ export function ServiceStatus() {
         ? "所有服务就绪"
         : "部分依赖不可用"
       : pending
-        ? "正在检查服务…"
+        ? "检查中…"
         : "无法连接 API";
   useEffect(() => {
     const controller = new AbortController();
@@ -36,9 +44,11 @@ export function ServiceStatus() {
         const value = apiReadinessSchema.parse(await response.json());
         if (response.status !== (value.status === "ready" ? 200 : 503))
           throw new Error("Unexpected readiness response");
-        if (!controller.signal.aborted) setStatus({ kind: "checked", value });
+        if (!controller.signal.aborted)
+          setStatus({ kind: "checked", value, checkedAt: new Date() });
       } catch {
-        if (!controller.signal.aborted) setStatus({ kind: "offline" });
+        if (!controller.signal.aborted)
+          setStatus({ kind: "offline", checkedAt: new Date() });
       }
     }
     void check();
@@ -61,7 +71,15 @@ export function ServiceStatus() {
           <h1>服务状态</h1>
           <p className="subtle status-summary" role="status">
             <Activity size={15} aria-hidden="true" />
-            {summary}
+            <span>{summary}</span>
+            {status.kind !== "loading" && (
+              <span className="status-checked-at">
+                检查于{" "}
+                <time dateTime={status.checkedAt.toISOString()}>
+                  {formatLocalTime(status.checkedAt)}
+                </time>
+              </span>
+            )}
           </p>
         </div>
         <button
