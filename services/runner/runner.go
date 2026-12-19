@@ -157,6 +157,9 @@ func (r *runner) apply(ctx context.Context, id string, c *command) (status, []ch
 	s := r.workspace(id)
 	s.Lock()
 	defer s.Unlock()
+	if ctx.Err() != nil {
+		return status{}, nil, unavailable
+	}
 	item, err := r.load(id)
 	if err != nil {
 		return status{}, nil, err
@@ -273,7 +276,7 @@ func (r *runner) stop(ctx context.Context, id string) error {
 // Only reap helpers and terminals carrying all three ownership labels.
 // A persistent volume is never removed by the Runner.
 func (r *runner) sweep(ctx context.Context, id string, s *workspace, all bool) error {
-	resources, err := r.engine.list(ctx, id)
+	resources, err := r.engine.list(ctx, "/containers/json?all=1&", id)
 	if err != nil {
 		return err
 	}
@@ -310,9 +313,15 @@ func (r *runner) reconcile(ctx context.Context) {
 func (r *runner) reap(parent context.Context) {
 	ctx, cancel := context.WithTimeout(parent, 15*time.Second)
 	defer cancel()
-	resources, err := r.engine.list(ctx, "")
+	resources, err := r.engine.list(ctx, "/containers/json?all=1&", "")
 	if err != nil {
 		return
+	}
+	// A crash can happen after removing the last container but before
+	// removing its network. Include those workspaces in reconciliation.
+	networks, err := r.engine.list(ctx, "/networks?", "")
+	if err == nil {
+		resources = append(resources, networks...)
 	}
 	seen := map[string]bool{}
 	for _, c := range resources {
@@ -333,7 +342,13 @@ func (r *runner) reap(parent context.Context) {
 				err = r.sweep(ctx, id, s, stop || current.State != "running")
 				if err == nil && stop {
 					err = r.stop(ctx, id)
+					if err == nil && !item.Done {
+						item.Done = true
+						err = r.store(id, item)
+					}
 				}
+			} else {
+				err = e
 			}
 		}
 		s.Unlock()

@@ -146,6 +146,29 @@ func TestOperationFence(t *testing.T) {
 	}
 }
 
+func TestRunnerIdentity(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "state")
+	t.Setenv("RUNNER_DATA_DIR", dir)
+	t.Setenv("RUNNER_TOKEN", "")
+	disabled, err := configuredRunner()
+	if err != nil || disabled.engine != nil {
+		t.Fatal("disabled Runner initialized Docker")
+	}
+	t.Setenv("RUNNER_TOKEN", testToken)
+	first, err := configuredRunner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RUNNER_TOKEN", "new-isolated-test-token")
+	restarted, err := configuredRunner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.engine.owner == "" || first.engine.owner != restarted.engine.owner || first.token == restarted.token {
+		t.Fatal("rotating the API token must not orphan existing resources")
+	}
+}
+
 func TestDockerSettings(t *testing.T) {
 	d := &docker{owner: "owner"}
 	for _, kind := range []string{"runtime", "terminal", "sync"} {

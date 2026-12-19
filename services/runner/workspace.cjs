@@ -79,6 +79,25 @@ function synchronize({ manifest, files, accepted = [] }) {
     for (let p = dirname(name); p !== "."; p = dirname(p)) parents.add(p);
   }
 
+  // The Runner can lose the response after a move completed but before it
+  // persisted the new manifest. A fully applied tree needs no further work.
+  if (
+    files &&
+    retired.size &&
+    [...next.values()].every(
+      (f) => read(f.name, retired)?.digest === f.digest,
+    ) &&
+    [...retired].every((name) => {
+      const actual = read(name, next);
+      return (
+        !actual ||
+        (actual.directory &&
+          [...next.keys()].some((target) => target.startsWith(name + "/")))
+      );
+    })
+  )
+    return { files: [] };
+
   const changes = [];
   const writes = [];
   const deletes = [];

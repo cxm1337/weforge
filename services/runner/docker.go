@@ -184,7 +184,7 @@ func (d *docker) spec(id, kind, runtimeID string) object {
 	}
 	host := object{
 		"Mounts":      []object{{"Type": "volume", "Source": resource(id), "Target": target, "VolumeOptions": object{"NoCopy": kind != "sync"}}},
-		"NetworkMode": "none", "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges:true"},
+		"NetworkMode": "none", "CapDrop": []string{"ALL"}, "SecurityOpt": []string{"no-new-privileges"},
 		"ReadonlyRootfs": true, "Tmpfs": object{"/tmp": "rw,noexec,nosuid,nodev,size=64m,mode=1777"},
 		"Memory": 512 << 20, "MemorySwap": 512 << 20, "NanoCpus": 1_000_000_000, "PidsLimit": 128,
 		"Ulimits":   []object{{"Name": "nofile", "Soft": 1024, "Hard": 1024}, {"Name": "fsize", "Soft": 64 << 20, "Hard": 64 << 20}},
@@ -246,13 +246,13 @@ func (d *docker) remove(ctx context.Context, cid string) error {
 	return err
 }
 
-func (d *docker) list(ctx context.Context, id string) ([]resourceInfo, error) {
+func (d *docker) list(ctx context.Context, path, id string) ([]resourceInfo, error) {
 	labels := []string{ownerLabel + "=" + d.owner}
 	if id != "" {
 		labels = append(labels, workspaceLabel+"="+id)
 	}
 	filters, _ := json.Marshal(map[string][]string{"label": labels})
 	var resources []resourceInfo
-	err := d.call(ctx, "GET", "/containers/json?all=1&filters="+url.QueryEscape(string(filters)), nil, &resources)
+	err := d.call(ctx, "GET", path+"filters="+url.QueryEscape(string(filters)), nil, &resources)
 	return resources, err
 }

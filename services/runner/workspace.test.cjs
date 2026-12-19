@@ -136,6 +136,7 @@ test("file-directory transitions never discard untracked siblings", (t) => {
   const g = { ...f, name: "a/sub/index.js" };
   const baseline = workspace(t, [f]);
   assert.deepEqual(sync({ manifest: baseline, files: [g] }), { files: [] });
+  assert.deepEqual(sync({ manifest: baseline, files: [g] }), { files: [] });
   fs.writeFileSync("a/local", "keep");
   assert.throws(() => sync({ manifest: manifest([g]), files: [f] }));
   assert.equal(read("a/local"), "keep");
@@ -145,6 +146,21 @@ test("file-directory transitions never discard untracked siblings", (t) => {
     files: [],
   });
   assert.equal(read(f.name), "A");
+  assert.deepEqual(sync({ manifest: manifest([g]), files: [f] }), {
+    files: [],
+  });
+});
+
+test("recover a completed move without hiding later external edits", (t) => {
+  const f = file("x", "before", "original");
+  const baseline = workspace(t, [f]);
+  const files = [{ ...f, name: "after" }];
+  assert.deepEqual(sync({ manifest: baseline, files }), { files: [] });
+  assert.deepEqual(sync({ manifest: baseline, files }), { files: [] });
+  fs.writeFileSync("after", "outside");
+  const conflicts = sync({ manifest: baseline, files }).files;
+  assert.ok(conflicts.some((conflict) => conflict.content === "outside"));
+  assert.equal(read("after"), "outside");
 });
 
 test("reject non-regular files, unsafe names, symlink ancestors, large or invalid text", (t) => {

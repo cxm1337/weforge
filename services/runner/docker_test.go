@@ -63,6 +63,12 @@ func (e *simulatedEngine) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	case "/networks/network":
 		e.network = resourceInfo{}
 		w.WriteHeader(204)
+	case "/networks":
+		if e.network.Name != "" {
+			write([]resourceInfo{e.network})
+		} else {
+			write([]resourceInfo{})
+		}
 	case "/containers/json":
 		list := []resourceInfo{}
 		for _, c := range e.resources {
@@ -239,6 +245,68 @@ func TestOwnershipAndReaping(t *testing.T) {
 	if e.created != 0 {
 		t.Fatal("attached a volume without ownership labels")
 	}
+}
+
+func TestRecoverInterruptedStop(t *testing.T) {
+	r, e := fixture(t)
+	id := testWorkspace
+	c := testCommand(2)
+	c.Action = "stop"
+	c.Files = nil
+	item := record{Sequence: c.Sequence, Key: c.Key, Fingerprint: c.fingerprint(), Target: "stopped"}
+	if err := r.store(id, item); err != nil {
+		t.Fatal(err)
+	}
+	e.network = resourceInfo{ID: "network", Name: resource(id), Labels: r.engine.labels(id, "network")}
+	r.reap(t.Context())
+	recovered, err := r.load(id)
+	if err != nil || !recovered.Done {
+		t.Fatalf("interrupted stop was not recovered: %v", err)
+	}
+	e.Lock()
+	defer e.Unlock()
+	if e.network.Name != "" {
+		t.Fatal("orphaned network still exists")
+	}
+}
+
+func TestConcurrentStartAndDisconnect(t *testing.T) {
+	r, e := fixture(t)
+	results := make(chan error, 6)
+	for range cap(results) {
+		go func() {
+			c := testCommand(1)
+			state, _, err := r.apply(t.Context(), testWorkspace, &c)
+			if err == nil && state.State != "running" {
+				err = invalid
+			}
+			results <- err
+		}()
+	}
+	for range cap(results) {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.Lock()
+	if e.runtimeCount != 1 || e.created != 2 {
+		t.Error("a retry launched additional containers")
+	}
+	e.Unlock()
+	srv := httptest.NewServer(r.handler())
+	defer srv.Close()
+	ws := dialTerminal(t, srv.URL, testWorkspace)
+	_ = ws.Close()
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+		e.Lock()
+		remaining := len(e.resources)
+		e.Unlock()
+		if remaining == 1 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("closing the WebSocket did not remove the shell container")
 }
 
 func dialTerminal(t *testing.T, url, id string) *websocket.Conn {
