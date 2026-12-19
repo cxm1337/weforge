@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { unzipSync } from "fflate";
 import { test } from "node:test";
 import { chromium } from "playwright-core";
 
@@ -108,6 +110,15 @@ test(
           () => document.documentElement.scrollWidth <= window.innerWidth,
         ),
       );
+      const search = mia.getByRole("searchbox", { name: "按名称搜索工作区" });
+      await search.fill("no-match");
+      await mia.getByText("没有匹配的工作区").waitFor();
+      await button(mia, "清除筛选").click();
+      const roles = mia.getByRole("group", { name: "按权限筛选" });
+      await roles.getByRole("button", { name: /只读/ }).click();
+      await mia.getByText("没有匹配的工作区").waitFor();
+      await roles.getByRole("button", { name: /所有者/ }).click();
+      await button(mia, "刷新列表").click();
       await mia.getByRole("link", { name: /一起写代码/ }).click();
       await button(mia, "新建文件").click();
       await mia.getByLabel("文件路径").fill("src/shared.txt");
@@ -163,6 +174,11 @@ test(
       await append(leo, "local");
       await leo.locator('.editor-statusbar [data-unsaved="true"]').waitFor();
       await expectText(leo, "Leolocal");
+      assert.ok(await button(leo, "下载项目").isDisabled());
+      await leo.getByRole("link", { name: "README.md", exact: true }).click();
+      await leo.getByRole("link", { name: "在新标签页打开目标文件" }).waitFor();
+      assert.equal(leo.url(), shared.href);
+      await expectText(leo, "Leolocal");
       await append(mia, "cloud");
       await saved(mia);
       await expectText(sam, "Leocloud");
@@ -187,6 +203,7 @@ test(
       await mia.locator('.editor-filename [title="docs/joint.txt"]').waitFor();
       assert.equal(mia.url(), shared.href);
       assert.ok(await editor.evaluate((element) => element.isConnected));
+      await sam.locator('.editor-filename [title="docs/joint.txt"]').waitFor();
       await leo.context().setOffline(false);
       await connection(leo, "online");
       await saved(leo);
@@ -195,6 +212,14 @@ test(
       await expectText(leo, "Leolocalcloud", "Leocloudlocal");
       const merged = await lines(leo).textContent();
       await Promise.all([mia, sam].map((page) => expectText(page, merged)));
+      await leo.locator('.editor-filename [title="docs/joint.txt"]').waitFor();
+      const saving = sam.waitForEvent("download");
+      await button(sam, "下载项目").click();
+      const archive = await saving;
+      assert.equal(archive.suggestedFilename(), "一起写代码.zip");
+      const entries = unzipSync(await readFile(await archive.path()));
+      assert.equal(Buffer.from(entries["docs/joint.txt"]).toString(), merged);
+      assert.equal(entries["src/shared.txt"], undefined);
       await leo.reload();
       await connection(leo, "online");
       await leo.locator('.editor-filename [title="docs/joint.txt"]').waitFor();
@@ -221,6 +246,24 @@ test(
         .waitFor();
       assert.equal(await sam.locator(".workspace-editor").count(), 0);
 
+      // Deleting a just-edited file must use the acknowledged revision,
+      // without refreshing the explorer or discarding a newer remote write.
+      await button(leo, "新建文件").click();
+      await leo.getByLabel("文件路径").fill("remove-me.txt");
+      await button(leo, "创建").click();
+      await leo.locator('.editor-filename [title="remove-me.txt"]').waitFor();
+      await connection(leo, "online");
+      await append(leo, "temporary");
+      await saved(leo);
+      const remoteFile = mia.getByRole("link", {
+        name: "remove-me.txt",
+        exact: true,
+      });
+      await remoteFile.waitFor();
+      await button(leo, "管理文件 remove-me.txt").click();
+      await button(leo, "删除…").click();
+      await button(leo, "确认删除").click();
+      await remoteFile.waitFor({ state: "hidden" });
       await button(leo, "退出").click();
       await leo
         .getByRole("link", { name: "登录本地体验", exact: true })

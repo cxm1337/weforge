@@ -122,7 +122,7 @@ function App() {
             onDirtyChange={setDirty}
           />
         ) : (
-          <Dashboard login={session.login} />
+          <Dashboard login={session.login} demo={session.demo} />
         )
       ) : null}
     </>

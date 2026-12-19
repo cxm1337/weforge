@@ -1,6 +1,7 @@
 import {
   collaborationEventSchema,
   collaborationPath,
+  treeProtocol,
   type ClientUpdate,
 } from "@weforge/protocol/collab";
 import {
@@ -44,6 +45,8 @@ export function openEditorSession(
   doc: Y.Doc,
   onState: (state: EditorState) => void,
   awareness: PeerAwareness,
+  onWorkspaceChange: () => void,
+  onRevision: (revision: string) => void,
 ) {
   const key = JSON.stringify([login, workspaceId, fileId]);
   const pending =
@@ -185,7 +188,7 @@ export function openEditorSession(
     window.clearTimeout(timer);
     const url = new URL(collaborationPath(workspaceId, fileId), location.href);
     url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
-    const current = new WebSocket(url);
+    const current = new WebSocket(url, treeProtocol);
     socket = current;
     publish({ connection: "connecting" });
     current.onclose = (event) => {
@@ -218,7 +221,9 @@ export function openEditorSession(
           return;
         }
         if (event.fileId !== fileId) throw new Error("Unexpected file");
+        if ("revision" in event) onRevision(event.revision);
         if (event.type === "snapshot") {
+          if (receivedSnapshot) onWorkspaceChange();
           Y.applyUpdate(doc, decode(event.update), remote);
           if (!receivedSnapshot) {
             for (const { message } of pending.values())
@@ -231,6 +236,8 @@ export function openEditorSession(
           flush();
         } else if (state.connection !== "online") {
           throw new Error("Missing snapshot");
+        } else if (event.type === "workspaceChanged") {
+          onWorkspaceChange();
         } else if (event.type === "presence") {
           awareness.receive(event);
         } else if (event.type === "leave") {

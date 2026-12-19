@@ -97,6 +97,7 @@ const handleWorkspaces = createWorkspaceHandler(
   database,
   authConfig?.origin,
   ensureSchema,
+  (id) => closeCollaboration?.workspaceChanged(id),
 );
 
 const server = createServer(async (request, response) => {
@@ -133,6 +134,7 @@ const runtime = attachRuntime(server, {
   origin: authConfig?.origin,
   ensureSchema,
   refresh: (key) => closeCollaboration?.refresh(key),
+  workspaceChanged: (id) => closeCollaboration?.workspaceChanged(id),
 });
 
 function collaboration(pool: pg.Pool) {

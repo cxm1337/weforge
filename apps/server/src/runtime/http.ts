@@ -25,12 +25,20 @@ interface Options {
   origin: string | undefined;
   ensureSchema: (pool: Pool) => Promise<void>;
   refresh: (key: DocumentKey) => void;
+  workspaceChanged?: (id: string) => void;
   env?: NodeJS.ProcessEnv;
 }
 
 export function attachRuntime(
   server: Server,
-  { pool, origin, ensureSchema, refresh, env = process.env }: Options,
+  {
+    pool,
+    origin,
+    ensureSchema,
+    refresh,
+    workspaceChanged,
+    env = process.env,
+  }: Options,
 ) {
   const config = readRunnerConfig(env);
   const runner = config && new RunnerClient(config);
@@ -125,6 +133,8 @@ export function attachRuntime(
       }
       const result = await operations.apply(id, hash, command, !!preview);
       // A member's role may change while waiting for the container.
+      if ("copies" in result.body && result.body.copies?.length)
+        workspaceChanged?.(id);
       const current = await authorize(id, hash);
       if (!current || current === "viewer") throw inaccessible();
       sendJson(response, result.status, result.body);

@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@weforge/protocol": "0.1.0",
+    "fflate": "^0.8.4",
     "pg": "^8.16.0",
     "ws": "^8.23.1",
     "yjs": "^13.6.33"

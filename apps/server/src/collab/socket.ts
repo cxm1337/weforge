@@ -5,6 +5,7 @@ import type { Pool, PoolClient } from "pg";
 import { WebSocket, WebSocketServer } from "ws";
 import {
   clientMessageSchema,
+  treeProtocol,
   type Presence,
   type CollaborationErrorCode,
   type CollaborationEvent,
@@ -390,6 +391,25 @@ export function attachCollaboration(
     wss.close();
   }
   return Object.assign(close, {
+    // This is an invalidation only. Membership and paths are read afresh
+    // from the authorized HTTP endpoint, never copied from another session.
+    workspaceChanged(workspaceId: string) {
+      for (const [id, room] of rooms) {
+        if (!id.startsWith(workspaceId + "/")) continue;
+        const fileId = id.split("/")[1];
+        for (const peer of room.peers) {
+          if (!peer.ready || peer.socket.protocol !== treeProtocol) continue;
+          void authorized(peer, { workspaceId, fileId }).then((role) => {
+            if (role)
+              send(peer.socket, {
+                version: 1,
+                type: "workspaceChanged",
+                fileId,
+              });
+          });
+        }
+      }
+    },
     refresh(key: DocumentKey) {
       const room = rooms.get(key.workspaceId + "/" + key.fileId);
       if (room)

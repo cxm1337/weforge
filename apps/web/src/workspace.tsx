@@ -5,12 +5,10 @@ import {
   Clipboard,
   FileCode2,
   FilePlus2,
-  Folder,
   Github,
   Plus,
   RefreshCw,
   Search,
-  Users,
 } from "lucide-react";
 import {
   lazy,
@@ -32,11 +30,15 @@ import {
   type WorkspaceRole,
 } from "@weforge/protocol/workspaces";
 import { ApiError, errorMessage, request, useResource } from "./workspace-api";
-import { githubLoginPath, rememberWorkspace } from "./account";
+import { rememberWorkspace } from "./account";
 import { Dialog } from "./dialog";
 import { FileDialog, FileList, invalidPath } from "./file-tree";
 import { RuntimePanel } from "./runtime";
+import { ProjectActions } from "./download";
+import balloon from "./art/balloon.png";
 import folder from "./art/folder.png";
+import screens from "./art/screens.png";
+import "./dashboard.css";
 
 const WorkspaceEditor = lazy(async () => ({
   default: (await import("./editor")).WorkspaceEditor,
@@ -65,11 +67,7 @@ function RequestError({ error, retry }: { error: unknown; retry: () => void }) {
     <div className="notice" role="alert">
       <span>{errorMessage(error)}</span>
       {error instanceof ApiError && error.status === 401 ? (
-        <a
-          className="button"
-          href={githubLoginPath}
-          onClick={rememberWorkspace}
-        >
+        <a className="button" href="/login" onClick={rememberWorkspace}>
           重新登录
         </a>
       ) : (
@@ -179,11 +177,27 @@ function CreateDialog({
   );
 }
 
-export function Dashboard({ login }: { login: string }) {
+export function Dashboard({ login, demo }: { login: string; demo?: boolean }) {
   const { data, error, refresh } = useResource<{ workspaces: Workspace[] }>(
     workspacesPath,
   );
   const [creating, setCreating] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [query, setQuery] = useState("");
+  const [role, setRole] = useState<WorkspaceRole | "all">("all");
+  const search = useRef<HTMLInputElement>(null);
+  const keyword = query.trim().toLowerCase();
+  const matches = (data?.workspaces ?? []).filter((workspace) =>
+    workspace.name.toLowerCase().includes(keyword),
+  );
+  const visible =
+    role === "all" ? matches : matches.filter((item) => item.role === role);
+  useEffect(() => setRefreshing(false), [data, error]);
+
+  function reload() {
+    setRefreshing(true);
+    refresh();
+  }
   async function create(name: string, template?: "node") {
     const { workspace } = await request<{ workspace: Workspace }>(
       workspacesPath,
@@ -193,68 +207,140 @@ export function Dashboard({ login }: { login: string }) {
   }
   return (
     <main className="shell dashboard">
-      <div className="section-heading">
-        <div>
-          <h1>我的工作区</h1>
-          {data && data.workspaces.length > 0 && (
-            <p className="subtle">{data.workspaces.length} 个工作区</p>
-          )}
-        </div>
-        {data?.workspaces.length !== 0 && (
-          <button className="button primary" onClick={() => setCreating(true)}>
-            <Plus size={17} aria-hidden="true" />
-            创建工作区
-          </button>
-        )}
+      <div className="dashboard-welcome">
+        <img className="dashboard-balloon" src={balloon} alt="" />
+        <p>
+          你好，<strong title={login}>{login}</strong>
+        </p>
+        <h1>我的工作区</h1>
+        <button className="button primary" onClick={() => setCreating(true)}>
+          <Plus size={17} aria-hidden="true" />
+          创建工作区
+        </button>
       </div>
-      {error && <RequestError error={error} retry={refresh} />}
+      {error && <RequestError error={error} retry={reload} />}
       {!error && !data && <p role="status">正在获取工作区…</p>}
       {data &&
         (data.workspaces.length ? (
-          <div className="directory">
-            <div className="directory-row directory-head" aria-hidden="true">
-              <span>工作区名称</span>
-              <span>我的权限</span>
-              <span />
-            </div>
-            <ul className="directory-list" aria-label="我的工作区">
-              {data.workspaces.map((workspace) => (
-                <li key={workspace.id}>
-                  <a
-                    className="directory-row"
-                    href={workspaceUrl(workspace.id)}
-                  >
-                    <span className="workspace-name">
-                      <span className="folder-icon">
-                        <Folder size={21} aria-hidden="true" />
+          <>
+            <div className="dashboard-tools">
+              <div
+                className="dashboard-roles"
+                role="group"
+                aria-label="按权限筛选"
+              >
+                {(["all", "owner", "editor", "viewer"] as const).map(
+                  (value) => (
+                    <button
+                      type="button"
+                      key={value}
+                      aria-pressed={role === value}
+                      onClick={() => setRole(value)}
+                    >
+                      {value === "all" ? "全部" : roleLabels[value]}
+                      <span>
+                        {value === "all"
+                          ? matches.length
+                          : matches.filter((item) => item.role === value)
+                              .length}
                       </span>
-                      <strong>{workspace.name}</strong>
-                    </span>
-                    <Role role={workspace.role} />
-                    <ArrowRight size={17} aria-hidden="true" />
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
+                    </button>
+                  ),
+                )}
+              </div>
+              <label className="dashboard-search">
+                <Search size={16} aria-hidden="true" />
+                <input
+                  ref={search}
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="搜索工作区"
+                  aria-label="按名称搜索工作区"
+                  autoComplete="off"
+                  spellCheck={false}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") setQuery("");
+                  }}
+                />
+              </label>
+              <button
+                className="button dashboard-refresh"
+                type="button"
+                aria-label="刷新列表"
+                title="刷新列表"
+                onClick={reload}
+                disabled={refreshing}
+              >
+                <RefreshCw size={16} aria-hidden="true" />
+                <span>{refreshing ? "刷新中…" : "刷新列表"}</span>
+              </button>
+            </div>
+            {visible.length ? (
+              <div className="directory" aria-busy={refreshing}>
+                <div
+                  className="directory-row directory-head"
+                  aria-hidden="true"
+                >
+                  <span>工作区名称</span>
+                  <span>我的权限</span>
+                  <span />
+                </div>
+                <ul className="directory-list" aria-label="我的工作区">
+                  {visible.map((workspace) => (
+                    <li key={workspace.id}>
+                      <a
+                        className="directory-row"
+                        href={workspaceUrl(workspace.id)}
+                      >
+                        <span className="workspace-name">
+                          <img src={folder} width="32" height="28" alt="" />
+                          <strong>{workspace.name}</strong>
+                        </span>
+                        <Role role={workspace.role} />
+                        <ArrowRight size={17} aria-hidden="true" />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <div className="empty dashboard-no-results">
+                <Search size={26} aria-hidden="true" />
+                <h2 role="status">没有匹配的工作区</h2>
+                <button
+                  className="button"
+                  onClick={() => {
+                    setQuery("");
+                    setRole("all");
+                    search.current?.focus();
+                  }}
+                >
+                  清除筛选
+                </button>
+              </div>
+            )}
+            {demo && (
+              <div className="dashboard-tip">
+                <img src={screens} width="32" height="28" alt="" />
+                <p>
+                  想试试双人协作？在隐私窗口登录另一个体验账号，打开同一个工作区。
+                </p>
+              </div>
+            )}
+          </>
         ) : (
           <div className="empty first-workspace">
             <img src={folder} width="64" height="56" alt="" />
             <h2>创建你的第一个工作区</h2>
-            <p>从 README.md 开始，写下想法，再邀请队友一起编辑。</p>
-            <button
-              className="button primary"
-              onClick={() => setCreating(true)}
-            >
-              <Plus size={17} aria-hidden="true" />
-              创建工作区
-            </button>
+            <p>点击「创建工作区」，从空白项目或 Node.js 示例开始。</p>
             <p>
               要加入已有工作区？请所有者添加 <strong>@{login}</strong>，然后
               <button
                 type="button"
                 className="refresh-workspaces"
-                onClick={refresh}
+                onClick={reload}
+                disabled={refreshing}
               >
                 刷新列表
               </button>
@@ -505,6 +591,15 @@ export function WorkspacePage({
   const [dialog, setDialog] = useState<"share" | "file" | null>(null);
   const [filter, setFilter] = useState("");
   const [managed, setManaged] = useState<WorkspaceFile | null>(null);
+  const revisions = useRef(new Map<string, bigint>());
+  function manageFile(file: WorkspaceFile) {
+    const observed = revisions.current.get(file.id);
+    setManaged(
+      observed !== undefined && observed > BigInt(file.revision)
+        ? { ...file, revision: observed.toString() }
+        : file,
+    );
+  }
   const [selected, setSelected] = useState(() =>
     new URLSearchParams(location.search).get("file"),
   );
@@ -583,9 +678,10 @@ export function WorkspacePage({
       (prev) =>
         prev && {
           ...prev,
-          files: [...prev.files, file].sort((a, b) =>
-            a.name.localeCompare(b.name),
-          ),
+          files: [
+            ...prev.files.filter((entry) => entry.id !== file.id),
+            file,
+          ].sort((a, b) => a.name.localeCompare(b.name)),
         },
     );
     setFilter("");
@@ -651,14 +747,12 @@ export function WorkspacePage({
               <h1>{data.workspace.name}</h1>
               <Role role={data.workspace.role} />
             </div>
-            <button
-              className="button"
+            <ProjectActions
+              workspace={data.workspace}
               disabled={!live}
-              onClick={() => setDialog("share")}
-            >
-              <Users size={16} aria-hidden="true" />
-              分享工作区
-            </button>
+              dirty={!!draft}
+              share={() => setDialog("share")}
+            />
           </div>
           {live && (
             <RuntimePanel
@@ -739,7 +833,7 @@ export function WorkspacePage({
                   href={(id) => workspaceUrl(workspaceId, id)}
                   onSelect={selectFile}
                   onManage={
-                    data.workspace.role === "viewer" ? undefined : setManaged
+                    data.workspace.role === "viewer" ? undefined : manageFile
                   }
                 />
               ) : filtering ? (
@@ -758,6 +852,12 @@ export function WorkspacePage({
                     fileName={file.name}
                     role={draft?.workspace.role ?? data.workspace.role}
                     login={login}
+                    onWorkspaceChange={refresh}
+                    onRevision={(revision) => {
+                      const number = BigInt(revision);
+                      if (number > (revisions.current.get(file.id) ?? 0n))
+                        revisions.current.set(file.id, number);
+                    }}
                     onDirtyChange={(dirty) => {
                       if (!dirty) setBlockedFile(null);
                       setDraft((prev) =>

@@ -45,6 +45,8 @@ export const clientMessageSchema = z.discriminatedUnion("type", [
   clientUpdateSchema,
   clientPresenceSchema,
 ]);
+// Opt in to metadata notifications so older editors keep their v1 event set.
+export const treeProtocol = "weforge.tree.v1";
 const delivery = { version, fileId, revision };
 const errorCode = z.enum([
   "FORBIDDEN",
@@ -57,6 +59,7 @@ const errorCode = z.enum([
 
 export const collaborationEventSchema = z.discriminatedUnion("type", [
   presenceSchema,
+  z.object({ version, type: z.literal("workspaceChanged"), fileId }),
   z.object({ version, type: z.literal("leave"), fileId, peerId }),
   z.object({ ...delivery, type: z.literal("snapshot"), update }),
   z.object({ ...delivery, type: z.literal("durabilityAck"), updateId }),

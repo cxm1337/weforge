@@ -1,0 +1,221 @@
+.shell.dashboard {
+  padding-top: clamp(22px, 3vw, 42px);
+  color: #102f2f;
+}
+.dashboard img {
+  image-rendering: pixelated;
+}
+.dashboard-welcome {
+  position: relative;
+  isolation: isolate;
+  padding: 26px clamp(20px, 3.2vw, 42px) 30px;
+  margin-bottom: 24px;
+  background: #e5f6ee;
+  border: 1px solid #c2ded5;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.dashboard-welcome::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, #e5f6ee 29%, transparent 63%),
+    url("./art/valley.png") right 62% / 72% auto no-repeat;
+  image-rendering: pixelated;
+}
+.dashboard-balloon {
+  position: absolute;
+  right: 15%;
+  top: 12%;
+  width: clamp(42px, 4.5vw, 64px);
+  height: auto;
+  z-index: -1;
+}
+.dashboard-welcome p {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+  color: #326150;
+  margin: 0 0 4px;
+  font-size: 15px;
+  max-width: 40%;
+}
+.dashboard-welcome strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dashboard-welcome .button.primary {
+  background: #057550;
+  border-color: #075d44;
+  box-shadow: 0 2px 0 #064736;
+  min-height: 40px;
+  margin-top: 20px;
+}
+.dashboard-tools,
+.dashboard-roles,
+.dashboard-roles button,
+.dashboard-search,
+.dashboard-tip {
+  display: flex;
+  align-items: center;
+}
+.dashboard-tools {
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.dashboard-roles {
+  gap: 6px;
+  margin-right: auto;
+}
+.dashboard-roles button {
+  justify-content: center;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  min-height: 38px;
+  gap: 7px;
+  padding: 6px 10px;
+  color: #516960;
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.dashboard-roles button:hover {
+  background: #edf2ee;
+}
+.dashboard-roles button[aria-pressed="true"] {
+  background: #dff1e7;
+  color: #085b40;
+  font-weight: 650;
+}
+.dashboard-roles button span {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.dashboard-tools button:focus-visible,
+.dashboard-search:focus-within {
+  outline: 2px solid #14845e;
+  outline-offset: 2px;
+}
+.dashboard-search {
+  width: min(24vw, 260px);
+  padding-inline: 12px;
+  gap: 8px;
+  background: white;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+.dashboard-search svg {
+  flex: none;
+}
+.dashboard-search input {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 0;
+  background: none;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: 14px;
+  color: #102f2f;
+}
+.dashboard-search input::placeholder {
+  color: #6a7a73;
+}
+.dashboard .workspace-name {
+  gap: 14px;
+}
+.dashboard .role[data-role="editor"] {
+  color: #315e77;
+  background: #e6f3fa;
+}
+.dashboard-tip {
+  font-size: 14px;
+  gap: 12px;
+  color: var(--muted);
+  margin-top: 22px;
+}
+.dashboard-tip p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.dashboard-no-results .button {
+  margin-top: 18px;
+}
+@media (max-width: 850px) {
+  .dashboard-welcome::before {
+    background-size:
+      100% 100%,
+      auto 152%;
+  }
+  .dashboard-refresh span {
+    display: none;
+  }
+  .dashboard-search {
+    flex: 1;
+    max-width: 220px;
+    min-width: 0;
+  }
+}
+@media (max-width: 710px) {
+  .dashboard-welcome {
+    padding-block: 19px 23px;
+    margin-bottom: 18px;
+  }
+  .dashboard-welcome::before {
+    background-image:
+      linear-gradient(90deg, #e5f6ee 28%, #e5f6eeed 40%, transparent 76%),
+      url("./art/valley.png");
+    background-size:
+      100% 100%,
+      max(100%, 414px) auto;
+  }
+  .dashboard-welcome p {
+    max-width: 58%;
+    font-size: 14px;
+  }
+  .dashboard-welcome .button.primary {
+    margin-top: 14px;
+  }
+  .dashboard-tools {
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .dashboard-roles {
+    order: 1;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 3px;
+  }
+  .dashboard-roles button {
+    padding-inline: clamp(4px, 1.6vw, 11px);
+    gap: 5px;
+  }
+  .dashboard-search {
+    max-width: none;
+  }
+  .dashboard-search input {
+    font-size: 16px;
+    height: 40px;
+  }
+  .dashboard-refresh.button {
+    width: 42px;
+    height: 42px;
+  }
+  .dashboard .workspace-name {
+    gap: 9px;
+  }
+  .dashboard .workspace-name img {
+    width: 26px;
+    height: auto;
+  }
+  .dashboard-tip {
+    font-size: 13px;
+  }
+}

@@ -95,7 +95,12 @@ async function launch() {
     pool.on("error", () => console.error("Demo database unavailable"));
     await migrateJournal(pool);
     await seed(pool);
-    const handleWorkspace = createWorkspaceHandler(pool, origin);
+    const handleWorkspace = createWorkspaceHandler(
+      pool,
+      origin,
+      undefined,
+      (id) => closeSockets?.workspaceChanged(id),
+    );
     const assets = sirv(
       fileURLToPath(new URL("../apps/web/dist", import.meta.url)),
       { single: true, etag: true },

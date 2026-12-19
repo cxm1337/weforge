@@ -1,3 +1,4 @@
+import { unzipSync } from "fflate";
 import assert from "node:assert/strict";
 import { randomInt, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -419,4 +420,61 @@ test("the optional Node template seeds editable Yjs documents once", async (t) =
     );
     doc.destroy();
   }
+});
+
+test("project ZIP contains only the latest saved text and follows workspace read access", async (t) => {
+  const f = await fixture(t);
+  const { owner, workspace, path, detail } = await f.project("node");
+  const guest = await f.user();
+  const zipPath = path + "/archive";
+  assert.equal((await fetch(f.base + zipPath)).status, 401);
+  assert.equal((await guest.get(zipPath)).status, 404);
+  assert.equal((await owner.post(zipPath, {})).status, 405);
+  assert.equal(
+    (
+      await owner.post(path + "/members", {
+        login: guest.login,
+        role: "viewer",
+      })
+    ).status,
+    200,
+  );
+  const data = await detail();
+  const readme = data.files.find((file) => file.name === "README.md")!;
+  const key = { workspaceId: workspace.id, fileId: readme.id };
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, (await journal.recover(key)).update);
+  const vector = Y.encodeStateVector(doc);
+  doc.getText("content").insert(0, "已保存的协作内容\n");
+  await journal.append(key, randomUUID(), Y.encodeStateAsUpdate(doc, vector));
+  assert.equal(
+    (
+      await owner.post(path + "/files/" + readme.id + "/move", {
+        name: "docs/说明.md",
+        pathVersion: "0",
+      })
+    ).status,
+    200,
+  );
+  const other = data.files.find((file) => file.name === "server.mjs")!;
+  await journal.tombstone({ workspaceId: workspace.id, fileId: other.id });
+  assert.equal(
+    (await owner.post(path + "/files", { name: "empty.txt" })).status,
+    201,
+  );
+  const res = await guest.get(zipPath);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("content-type"), "application/zip");
+  assert.equal(res.headers.get("cache-control"), "no-store");
+  assert.match(res.headers.get("content-disposition") ?? "", /^attachment/);
+  const entries = unzipSync(new Uint8Array(await res.arrayBuffer()));
+  assert.deepEqual(Object.keys(entries).sort(), ["docs/说明.md", "empty.txt"]);
+  assert.equal(entries["empty.txt"].byteLength, 0);
+  assert.equal(
+    Buffer.from(entries["docs/说明.md"]).toString(),
+    doc.getText("content").toString(),
+  );
+  doc.destroy();
+  await owner.post(path + "/members/" + guest.userId + "/remove", {});
+  assert.equal((await guest.get(zipPath)).status, 404);
 });

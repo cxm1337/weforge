@@ -393,7 +393,16 @@ body {
 .back-link:hover {
   color: var(--green);
 }
+.project-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.project-actions .button:disabled {
+  cursor: not-allowed;
+}
 .workspace-heading {
+  flex-wrap: wrap;
   margin-bottom: 20px;
 }
 .workspace-heading h1 {

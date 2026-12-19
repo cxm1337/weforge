@@ -15,6 +15,8 @@ interface EditorProps {
   role: WorkspaceRole;
   login?: string;
   onDirtyChange?: (dirty: boolean) => void;
+  onWorkspaceChange: () => void;
+  onRevision: (revision: string) => void;
 }
 
 const initial: EditorState = {
@@ -37,6 +39,8 @@ export function WorkspaceEditor({
   role,
   login,
   onDirtyChange,
+  onWorkspaceChange,
+  onRevision,
 }: EditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -44,6 +48,8 @@ export function WorkspaceEditor({
   const [peers, setPeers] = useState<string[]>([]);
   const dirtyCallback = useRef(onDirtyChange);
   dirtyCallback.current = onDirtyChange;
+  const metadata = useRef({ onWorkspaceChange, onRevision });
+  metadata.current = { onWorkspaceChange, onRevision };
 
   useEffect(() => {
     const doc = new Y.Doc();
@@ -83,6 +89,8 @@ export function WorkspaceEditor({
         dirtyCallback.current?.(next.pending > 0);
       },
       awareness,
+      () => metadata.current.onWorkspaceChange(),
+      (revision) => metadata.current.onRevision(revision),
     );
     return () => {
       awareness.off("change", showPeers);

@@ -17,11 +17,13 @@ import { sessionIdentity, sessionToken } from "./auth/store.ts";
 import { transaction } from "./database.ts";
 import { fail, sendJson, RequestError, readBody } from "./http.ts";
 import { seedNodeTemplate } from "./node-template.ts";
+import { workspaceArchive } from "./archive.ts";
+import { CollaborationJournal } from "./collab/journal.ts";
 
 const uuid =
   "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const pathPattern = new RegExp(
-  `^${workspacesPath}(?:/(${uuid})(?:/(files|members)(?:/(${uuid})/(move|delete|remove))?)?)?$`,
+  `^${workspacesPath}(?:/(${uuid})(?:/(files|members|archive)(?:/(${uuid})/(move|delete|remove))?)?)?$`,
 );
 // Early collaboration deployments created memberships and documents without
 // display names. Their immutable IDs remain a usable label in the explorer.
@@ -208,6 +210,7 @@ export function createWorkspaceHandler(
   pool: Pool | undefined,
   origin: string | undefined,
   ensureReady?: (pool: Pool) => Promise<void>,
+  workspaceChanged?: (workspaceId: string) => void,
 ) {
   return async (
     request: IncomingMessage,
@@ -216,20 +219,31 @@ export function createWorkspaceHandler(
     const route = pathPattern.exec((request.url ?? "").split("?", 1)[0]);
     if (!route) return fail(response, 404, "NOT_FOUND");
     const [, workspaceId, resource, targetId, operation] = route;
-    if (operation && (resource === "members") !== (operation === "remove"))
+    if (
+      operation &&
+      (resource === "archive" ||
+        (resource === "members") !== (operation === "remove"))
+    )
       return fail(response, 404, "NOT_FOUND");
     const write = request.method === "POST";
-    const methods = resource
-      ? ["POST"]
-      : workspaceId
+    const methods =
+      resource === "archive"
         ? ["GET"]
-        : ["GET", "POST"];
+        : resource
+          ? ["POST"]
+          : workspaceId
+            ? ["GET"]
+            : ["GET", "POST"];
     if (!methods.includes(request.method ?? "")) {
       response.setHeader("Allow", methods.join(", "));
       return fail(response, 405, "METHOD_NOT_ALLOWED");
     }
     if (!pool || !origin) return fail(response, 503, "UNAVAILABLE");
-    if (write && request.headers.origin !== origin)
+    if (
+      (write ||
+        (resource === "archive" && request.headers.origin !== undefined)) &&
+      request.headers.origin !== origin
+    )
       return fail(response, 403, "FORBIDDEN");
     const token = sessionToken(request.headers.cookie);
     if (!token) return fail(response, 401, "FORBIDDEN");
@@ -259,6 +273,12 @@ export function createWorkspaceHandler(
           const workspace = rows[0];
           if (!workspace) throw new RequestError(404, "NOT_FOUND");
           if (!resource) return detail(client, workspace);
+          if (resource === "archive")
+            return workspaceArchive(
+              client,
+              new CollaborationJournal(pool),
+              workspace.id,
+            );
           if (resource === "members") {
             if (workspace.role !== "owner")
               throw new RequestError(403, "FORBIDDEN");
@@ -282,6 +302,19 @@ export function createWorkspaceHandler(
           };
         },
       );
+      if (write && workspaceId) workspaceChanged?.(workspaceId.toLowerCase());
+      if (Buffer.isBuffer(result)) {
+        response.writeHead(200, {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/zip",
+          "Content-Disposition":
+            'attachment; filename="weforge-' + workspaceId + '.zip"',
+          "Content-Length": result.byteLength,
+          "X-Content-Type-Options": "nosniff",
+        });
+        response.end(result);
+        return;
+      }
       sendJson(
         response,
         write && !operation && resource !== "members" ? 201 : 200,
