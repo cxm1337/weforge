@@ -1,5 +1,6 @@
 import { Activity, Database, RefreshCw, Server, Terminal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { requestTimeout } from "./request-timeout";
 import {
   apiReadinessSchema,
   healthPaths,
@@ -38,16 +39,12 @@ export function ServiceStatus({ demo = false }: { demo?: boolean }) {
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    let timedOut = false;
-    const timer = window.setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, 5000);
+    const timeout = requestTimeout(5000, controller.signal);
     async function check() {
       try {
         const response = await fetch(healthPaths.apiReady, {
           cache: "no-store",
-          signal: controller.signal,
+          signal: timeout.signal,
         });
         const value = apiReadinessSchema.parse(await response.json());
         if (response.status !== (value.status === "ready" ? 200 : 503))
@@ -55,17 +52,14 @@ export function ServiceStatus({ demo = false }: { demo?: boolean }) {
         if (!controller.signal.aborted)
           setStatus({ kind: "checked", value, checkedAt: new Date() });
       } catch {
-        if (!controller.signal.aborted || timedOut)
+        if (!controller.signal.aborted)
           setStatus({ kind: "offline", checkedAt: new Date() });
       } finally {
-        window.clearTimeout(timer);
+        timeout.dispose();
       }
     }
     void check();
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
+    return () => controller.abort();
   }, [refresh]);
   useEffect(() => {
     function onVisibilityChange() {

@@ -49,6 +49,13 @@ const lines = (page) => page.locator(".editor-host .view-lines");
 
 async function signIn(browser, login, errors) {
   const context = await browser.newContext({ locale: "zh-CN" });
+  // Exercise the normal client and browsers without either static AbortSignal helper.
+  if (login !== "Mia") {
+    await context.addInitScript(() => {
+      for (const name of ["any", "timeout"])
+        Object.defineProperty(AbortSignal, name, { value: undefined });
+    });
+  }
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   page.on("pageerror", (error) => errors.push(login + ": " + error.message));
@@ -109,6 +116,21 @@ test(
         await sam.evaluate(
           () => document.documentElement.scrollWidth <= window.innerWidth,
         ),
+      );
+      // Hold one real readiness request until the page cancels it. Simulate
+      // returning to the tab since headless contexts can all remain visible.
+      await sam.route("**/api/readyz", () => {}, { times: 1 });
+      await button(sam, "刷新状态").click();
+      await sam.getByText("检查中…", { exact: true }).waitFor();
+      await sam.getByText("无法连接 API", { exact: true }).waitFor();
+      await time.waitFor();
+      await sam.bringToFront();
+      await sam.evaluate(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await sam.getByText("本地体验就绪", { exact: true }).waitFor();
+      t.diagnostic(
+        "Status timeout and foreground recovery verified without AbortSignal helpers.",
       );
       const search = mia.getByRole("searchbox", { name: "按名称搜索工作区" });
       await search.fill("no-match");
@@ -175,6 +197,31 @@ test(
       await leo.locator('.editor-statusbar [data-unsaved="true"]').waitFor();
       await expectText(leo, "Leolocal");
       assert.ok(await button(leo, "下载项目").isDisabled());
+      const offlineFilter = leo.getByRole("searchbox", {
+        name: "按文件名筛选",
+      });
+      await offlineFilter.fill("README");
+      await leo.getByText("显示 1 / 3 个文件").waitFor();
+      await leo
+        .locator(".file-filter-current")
+        .filter({ hasText: "src/shared.txt" })
+        .waitFor();
+      await offlineFilter.fill("no-such-file");
+      await leo.getByText("没有匹配的文件").waitFor();
+      assert.equal(
+        await offlineFilter.getAttribute("aria-controls"),
+        "workspace-file-list",
+      );
+      assert.equal(await leo.locator("#workspace-file-list").count(), 1);
+      await button(leo, "清除筛选").click();
+      assert.equal(await offlineFilter.inputValue(), "");
+      assert.ok(
+        await offlineFilter.evaluate(
+          (input) => document.activeElement === input,
+        ),
+      );
+      assert.equal(await leo.locator(".file-filter-current").count(), 0);
+      await expectText(leo, "Leolocal");
       await leo.getByRole("link", { name: "README.md", exact: true }).click();
       await leo.getByRole("link", { name: "在新标签页打开目标文件" }).waitFor();
       assert.equal(leo.url(), shared.href);
@@ -249,21 +296,36 @@ test(
       // Deleting a just-edited file must use the acknowledged revision,
       // without refreshing the explorer or discarding a newer remote write.
       await button(leo, "新建文件").click();
-      await leo.getByLabel("文件路径").fill("remove-me.txt");
+      const temporary = "cafe\u0301.txt";
+      await leo.getByLabel("文件路径").fill(temporary);
       await button(leo, "创建").click();
-      await leo.locator('.editor-filename [title="remove-me.txt"]').waitFor();
+      await leo
+        .locator(".editor-filename")
+        .filter({ hasText: temporary })
+        .waitFor();
       await connection(leo, "online");
       await append(leo, "temporary");
       await saved(leo);
       const remoteFile = mia.getByRole("link", {
-        name: "remove-me.txt",
+        name: temporary,
         exact: true,
       });
       await remoteFile.waitFor();
-      await button(leo, "管理文件 remove-me.txt").click();
+      await filter.fill(" CAFÉ ");
+      await mia.getByText("显示 1 / 4 个文件").waitFor();
+      await remoteFile.waitFor();
+      assert.equal(mia.url(), shared.href);
+      await expectText(mia, merged + "next");
+      await button(leo, "管理文件 " + temporary).click();
       await button(leo, "删除…").click();
       await button(leo, "确认删除").click();
       await remoteFile.waitFor({ state: "hidden" });
+      await mia.getByText("没有匹配的文件").waitFor();
+      await filter.press("Escape");
+      await mia.getByRole("link", { name: "docs/joint.txt" }).waitFor();
+      t.diagnostic(
+        "Unicode filtering, hidden drafts and live file counts verified.",
+      );
       await button(leo, "退出").click();
       await leo
         .getByRole("link", { name: "登录本地体验", exact: true })

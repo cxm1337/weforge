@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { requestTimeout } from "./request-timeout";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -13,19 +14,23 @@ export async function request<T>(
   body?: object,
   signal?: AbortSignal,
 ): Promise<T> {
-  const timeout = AbortSignal.timeout(10_000);
-  const response = await fetch(path, {
-    cache: "no-store",
-    redirect: "error",
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-    ...(body && {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
-  });
-  if (!response.ok) throw new ApiError(response.status);
-  return response.json();
+  const timeout = requestTimeout(10_000, signal);
+  try {
+    const response = await fetch(path, {
+      cache: "no-store",
+      redirect: "error",
+      signal: timeout.signal,
+      ...(body && {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }),
+    });
+    if (!response.ok) throw new ApiError(response.status);
+    return await response.json();
+  } finally {
+    timeout.dispose();
+  }
 }
 
 export function errorMessage(error: unknown, context?: "file" | "member") {

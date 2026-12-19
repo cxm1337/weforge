@@ -11,6 +11,7 @@ import {
 } from "@weforge/protocol/workspaces";
 import * as Y from "yjs";
 import type { PeerAwareness } from "./peer-awareness";
+import { requestTimeout } from "./request-timeout";
 
 export type EditorState = {
   connection: "connecting" | "online" | "offline" | "blocked";
@@ -152,10 +153,11 @@ export function openEditorSession(
     if (!navigator.onLine) return;
     // Browsers hide handshake response codes. Resolve access loss through the
     // authenticated HTTP endpoint before retrying an opaque socket failure.
+    const timeout = requestTimeout(4000, controller.signal);
     try {
       const response = await fetch(`${workspacesPath}/${workspaceId}`, {
         cache: "no-store",
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(4000)]),
+        signal: timeout.signal,
       });
       if (!canReconnect()) return;
       if ([401, 403, 404].includes(response.status)) {
@@ -176,6 +178,8 @@ export function openEditorSession(
       }
     } catch {
       // The API can go offline with the socket. Preserve updates for retry.
+    } finally {
+      timeout.dispose();
     }
     if (!canReconnect()) return;
     window.clearTimeout(timer);

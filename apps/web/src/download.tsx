@@ -4,6 +4,7 @@ import type { Workspace } from "@weforge/protocol/workspaces";
 import { workspacesPath } from "@weforge/protocol/workspaces";
 import { ApiError, errorMessage } from "./workspace-api";
 import { Dialog } from "./dialog";
+import { requestTimeout } from "./request-timeout";
 
 export function ProjectActions({
   workspace,
@@ -20,13 +21,14 @@ export function ProjectActions({
   const [failure, setFailure] = useState("");
   async function download() {
     setBusy(true);
+    const timeout = requestTimeout(30_000);
     try {
       const response = await fetch(
         workspacesPath + "/" + workspace.id + "/archive",
         {
           cache: "no-store",
           redirect: "error",
-          signal: AbortSignal.timeout(30000),
+          signal: timeout.signal,
         },
       );
       if (!response.ok) throw new ApiError(response.status);
@@ -49,6 +51,7 @@ export function ProjectActions({
           : errorMessage(error),
       );
     } finally {
+      timeout.dispose();
       setBusy(false);
     }
   }

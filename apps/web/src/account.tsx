@@ -1,5 +1,6 @@
 import { Github, LogOut, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
+import { requestTimeout } from "./request-timeout";
 
 const authPath = "/api/v1/auth";
 export const githubLoginPath = authPath + "/github";
@@ -36,20 +37,20 @@ export function useSession() {
   useEffect(() => {
     const controller = new AbortController();
     async function loadSession() {
+      const timeout = requestTimeout(timeoutMs, controller.signal);
       try {
         const response = await fetch(`${authPath}/session`, {
           cache: "no-store",
           redirect: "error",
-          signal: AbortSignal.any([
-            controller.signal,
-            AbortSignal.timeout(timeoutMs),
-          ]),
+          signal: timeout.signal,
         });
         if (!response.ok) throw new Error("Session endpoint unavailable");
         const session = readSession(await response.json());
         if (!controller.signal.aborted) setSession(session);
       } catch {
         if (!controller.signal.aborted) setSession({ kind: "unavailable" });
+      } finally {
+        timeout.dispose();
       }
     }
     void loadSession();
@@ -135,17 +136,19 @@ export function Account({
       return;
     setSigningOut(true);
     setLogoutFailed(false);
+    const timeout = requestTimeout(timeoutMs);
     try {
       const response = await fetch(`${authPath}/logout`, {
         method: "POST",
         redirect: "error",
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: timeout.signal,
       });
       if (!response.ok) throw new Error("Logout failed");
       onLogout();
     } catch {
       setLogoutFailed(true);
     } finally {
+      timeout.dispose();
       setSigningOut(false);
     }
   }

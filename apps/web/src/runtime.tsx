@@ -15,6 +15,7 @@ import type {
 } from "@weforge/protocol/runtime";
 import { workspacesPath } from "@weforge/protocol/workspaces";
 import { Dialog } from "./dialog";
+import { requestTimeout } from "./request-timeout";
 import "./runtime.css";
 
 const RuntimeTerminal = lazy(() => import("./runtime-terminal"));
@@ -175,14 +176,15 @@ function RuntimeControls({
     setError("");
     if (action !== "check") setNotice("");
     setConflict(undefined);
+    const timeout = requestTimeout(
+      action === "check" ? 10_000 : 90_000,
+      controller.signal,
+    );
     try {
       const response = await fetch(endpoint, {
         cache: "no-store",
         redirect: "error",
-        signal: AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(action === "check" ? 10_000 : 90_000),
-        ]),
+        signal: timeout.signal,
         ...(action === "check"
           ? {}
           : {
@@ -261,6 +263,7 @@ function RuntimeControls({
           : "未能确认运行状态，请刷新后重试。",
       );
     } finally {
+      timeout.dispose();
       if (request.current === controller) {
         request.current = null;
         setPending(undefined);
