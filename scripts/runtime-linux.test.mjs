@@ -16,6 +16,7 @@ import * as Y from "yjs";
 import { tokenHash } from "../apps/server/src/auth/store.ts";
 
 const binary = process.env.WE_FORGE_RUNNER_BIN;
+const channel = process.env.WEFORGE_BROWSER_CHANNEL;
 const connectionString = process.env.TEST_DATABASE_URL;
 const loopback = "127.0.0.1";
 const workspaces = "/api/v1/workspaces";
@@ -41,7 +42,7 @@ function decode(raw) {
 }
 
 async function ports() {
-  const probes = [createServer(), createServer(), createServer()];
+  const probes = Array.from({ length: channel ? 4 : 3 }, () => createServer());
   try {
     return await Promise.all(
       probes.map(async (server) => {
@@ -204,11 +205,157 @@ async function preview({ ticket, url }, id, port, origin) {
   return () => page(cookie);
 }
 
+// Run against the production bundle with the same Host-preserving API and
+// WebSocket proxy as local development. Never load a developer's .env file.
+async function serveWeb(apiOrigin, port, cleanup) {
+  const { preview } = await import("vite");
+  const app = await preview({
+    root: fileURLToPath(new URL("../apps/web", import.meta.url)),
+    configFile: false,
+    envFile: false,
+    logLevel: "silent",
+    preview: {
+      host: loopback,
+      port: Number(port),
+      strictPort: true,
+      proxy: { "/api": { target: apiOrigin, ws: true, changeOrigin: false } },
+    },
+  });
+  cleanup.defer(() => app.close());
+  return "http://" + loopback + ":" + port;
+}
+
+async function browserWorkspace({
+  channel,
+  origin,
+  id,
+  owner,
+  editor,
+  viewer,
+  previewPort,
+  cleanup,
+  mark,
+}) {
+  const { chromium } = await import("playwright-core");
+  const browser = await chromium.launch({ channel });
+  cleanup.defer(() => browser.close());
+  const button = (page, name) =>
+    page.getByRole("button", { name, exact: true });
+  const line = (page, hasText) =>
+    page.locator(".editor-host .view-line").filter({ hasText });
+  const saved = (page) =>
+    page
+      .locator(".editor-statusbar")
+      .getByText("已保存", { exact: true })
+      .waitFor();
+  const greeting = "wf-owner-editor";
+  const previewUrl = "http://w-" + id + ".localhost:" + previewPort + "/";
+  const workspaceUrl = origin + "/workspaces/" + id;
+  let errors = 0;
+
+  async function open(actor, url = workspaceUrl) {
+    const context = await browser.newContext({ locale: "zh-CN" });
+    context.setDefaultTimeout(25_000);
+    const [name, value] = actor.cookie.split("=");
+    await context.addCookies([
+      { name, value, url: origin, httpOnly: true, sameSite: "Lax" },
+    ]);
+    const page = await context.newPage();
+    page.on("pageerror", () => errors++);
+    await page.goto(url);
+    await page
+      .locator(".account-login")
+      .filter({ hasText: actor.login })
+      .waitFor();
+    await page.locator('.editor-connection[data-state="online"]').waitFor();
+    return page;
+  }
+
+  async function openPreview(page) {
+    const [tab] = await Promise.all([
+      page.context().waitForEvent("page"),
+      button(page, "打开预览").click(),
+    ]);
+    await tab.waitForURL(previewUrl);
+    await tab.getByRole("heading", { name: greeting, exact: true }).waitFor();
+    return tab;
+  }
+
+  mark("browser owner workspace and invitation");
+  const primary = await open(owner);
+  await button(primary, "分享工作区").click();
+  await primary.getByLabel("GitHub 用户名").fill(editor.login);
+  await button(primary, "保存成员权限").click();
+  await primary.locator(".grant-form .success").waitFor();
+  await button(primary, "关闭").click();
+
+  mark("browser shared server document");
+  await primary.getByRole("link", { name: "server.mjs", exact: true }).click();
+  await primary.locator('.editor-filename [title="server.mjs"]').waitFor();
+  await primary.locator('.editor-connection[data-state="online"]').waitFor();
+  const peer = await open(editor, primary.url());
+  const position = { x: 6, y: 8 };
+  await line(primary, "你好，WeForge！").click({ position });
+  await primary.keyboard.press("Home");
+  await primary.keyboard.press("Shift+End");
+  await primary.keyboard.insertText('const message = "wf-owner";');
+  await saved(primary);
+
+  mark("browser collaborative greeting");
+  await line(peer, "wf-owner").click({ position });
+  await peer.keyboard.press("End");
+  // The owner's line ends in a quote and semicolon.
+  await peer.keyboard.press("ArrowLeft");
+  await peer.keyboard.press("ArrowLeft");
+  await peer.keyboard.insertText("-editor");
+  await saved(peer);
+  await line(primary, greeting).waitFor();
+
+  mark("browser Docker startup");
+  await button(primary, "启动环境").click();
+  await button(primary, "打开终端").click();
+  mark("browser xterm input and Node startup");
+  const shell = primary.getByRole("region", { name: "工作区终端" });
+  await shell.getByText("终端 · /workspace", { exact: true }).waitFor();
+  await shell.locator(".xterm-screen").click();
+  await primary.keyboard.type("node server.mjs");
+  await primary.keyboard.press("Enter");
+  const output = shell.locator(".xterm-rows").filter({ hasText: "3000" });
+  await output.waitFor();
+
+  mark("browser file switch with live terminal");
+  await primary.getByRole("link", { name: "README.md", exact: true }).click();
+  await primary.locator('.editor-filename [title="README.md"]').waitFor();
+  await output.waitFor();
+  await button(primary, "收起终端").click();
+  mark("browser owner preview");
+  const project = await openPreview(primary);
+  await button(primary, "展开终端").click();
+  await output.waitFor();
+
+  mark("browser read-only preview");
+  const guest = await open(viewer);
+  await guest.locator(".editor-mode").getByText("只读").waitFor();
+  await button(guest, "打开预览").waitFor();
+  assert.equal(await button(guest, "打开终端").count(), 0);
+  assert.equal(await button(guest, "停止环境").count(), 0);
+  const shared = await openPreview(guest);
+
+  mark("browser stop and preview revocation");
+  primary.once("dialog", (dialog) => dialog.accept());
+  await button(primary, "停止环境").click();
+  await button(primary, "启动环境").waitFor();
+  assert.equal(await shell.count(), 0);
+  for (const tab of [project, shared])
+    assert.equal((await tab.reload())?.status(), 403);
+  assert.equal(errors, 0, "unexpected browser errors");
+}
+
 test(
   "Node workspace survives restart and preserves concurrent terminal and browser edits",
   {
     skip: !binary && "Set WE_FORGE_RUNNER_BIN for the Linux Docker test",
-    timeout: 150_000,
+    timeout: channel ? 270_000 : 150_000,
   },
   async (t) => {
     let step = "Linux and database settings";
@@ -232,7 +379,7 @@ test(
     // Keep the latest Runner alive until Docker cleanup, even after a restart.
     const processes = new AsyncDisposableStack();
     cleanup.defer(() => processes.disposeAsync());
-    const [runnerPort, apiPort, previewPort] = await ports();
+    const [runnerPort, apiPort, previewPort, webPort] = await ports();
     const origin = "http://" + loopback + ":" + apiPort;
     const runner = "http://" + loopback + ":" + runnerPort;
     const token = randomBytes(32).toString("hex");
@@ -248,13 +395,13 @@ test(
         runner + "/readyz",
         processes,
       );
-    const startApi = () =>
+    const startApi = (appOrigin = origin) =>
       launch(
         process.execPath,
         [apiEntry],
         {
           API_PORT: apiPort,
-          APP_ORIGIN: origin,
+          APP_ORIGIN: appOrigin,
           PREVIEW_PORT: previewPort,
           RUNNER_TOKEN: token,
           RUNNER_URL: runner,
@@ -275,6 +422,7 @@ test(
     cleanup.defer(() => pool.end());
     const owner = await member(pool, cleanup);
     const viewer = await member(pool, cleanup);
+    const editor = channel && (await member(pool, cleanup));
 
     async function api(actor, path, body, status = 200) {
       const res = await fetch(origin + path, {
@@ -506,7 +654,7 @@ test(
     await stopApi();
     await stopRunner();
     await startRunner();
-    await startApi();
+    const stopRestoredApi = await startApi();
     step = "durable editor and terminal copies";
     assert.equal((await api(owner, runtime)).state, "stopped");
     assert.ok((await text(readme)).includes("wf-editor"));
@@ -520,6 +668,28 @@ test(
     step = "final stop";
     assert.equal((await run("stop")).state, "stopped");
     running = false;
+    if (channel) {
+      step = "browser app and API proxy startup";
+      await stopRestoredApi();
+      const webOrigin = await serveWeb(origin, webPort, cleanup);
+      await startApi(webOrigin);
+      running = true;
+      step = "isolated browser startup";
+      await browserWorkspace({
+        channel,
+        origin: webOrigin,
+        id,
+        owner,
+        editor,
+        viewer,
+        previewPort,
+        cleanup,
+        mark: (value) => {
+          step = value;
+        },
+      });
+      running = false;
+    }
     step = "";
   },
 );
