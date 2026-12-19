@@ -32,6 +32,40 @@ const Playground = lazy(() =>
 );
 const repository = "https://github.com/weteam-dev/weforge";
 
+const standalone = import.meta.env.MODE === "standalone";
+const guide = repository + "/blob/main/docs/getting-started.md";
+
+const offlineSteps = [
+  {
+    icon: folder,
+    title: "选一份示例",
+    body: "试试 TypeScript、CSS 或 Markdown。点击代码区，打开两份可以同时输入的文档。",
+  },
+  {
+    icon: screens,
+    title: "一起改一句话",
+    body: "在 Mia 和 Leo 两边各加一行，再撤销 Mia 的修改。Leo 写下的内容会留下来。",
+  },
+  {
+    icon: key,
+    title: "断开，再连上",
+    body: "点击「模拟断网」，两边分别输入不同的文字。恢复连接，看看两份内容如何合并。",
+  },
+];
+const offlineQuestions = [
+  {
+    title: "需要安装软件或登录吗？",
+    body: "直接用现代浏览器打开这份网页就能试。示例和编辑器都在文件里，断网也能使用。",
+  },
+  {
+    title: "两边输入的代码会发给谁？",
+    body: "两个编辑器都在这一个标签页里。输入内容只保存在本页内存，关闭示例或刷新页面就会清空。",
+  },
+  {
+    title: "怎样邀请真正的队友？",
+    body: "按照「搭建工作区」启动团队服务，配置 GitHub 登录。创建工作区后，用「分享工作区」给队友分配权限。",
+  },
+];
 const steps = [
   {
     icon: key,
@@ -103,7 +137,7 @@ function WelcomeHeader({ session }: { session: Session }) {
       >
         <a href="#start">快速开始</a>
         <a href="#faq">常见问题</a>
-        <a href="/status">服务状态</a>
+        {!standalone && <a href="/status">服务状态</a>}
         <a
           href={repository}
           className="repo-link"
@@ -114,13 +148,24 @@ function WelcomeHeader({ session }: { session: Session }) {
           GitHub
           <ArrowUpRight size={14} aria-hidden="true" />
         </a>
-        <a
-          className="welcome-signin"
-          href={session.kind === "signedIn" ? "/workspaces" : "/login"}
-          onClick={rememberWorkspace}
-        >
-          {session.kind === "signedIn" ? "我的工作区" : "登录"}
-        </a>
+        {standalone ? (
+          <a
+            className="welcome-signin"
+            href={guide}
+            target="_blank"
+            rel="noreferrer"
+          >
+            搭建工作区
+          </a>
+        ) : (
+          <a
+            className="welcome-signin"
+            href={session.kind === "signedIn" ? "/workspaces" : "/login"}
+            onClick={rememberWorkspace}
+          >
+            {session.kind === "signedIn" ? "我的工作区" : "登录"}
+          </a>
+        )}
       </nav>
     </header>
   );
@@ -219,25 +264,27 @@ function LoginAction({
 }
 
 function GettingStarted({ demo }: { demo: boolean }) {
-  const instructions = demo
-    ? [
-        {
-          icon: key,
-          title: "选择一个体验账号",
-          body: "用 Mia 担任所有者，另开隐私窗口，以 Leo 的身份一起编辑。",
-        },
-        {
-          icon: folder,
-          title: "打开同一个文件",
-          body: "进入「一起写代码」，分别打开 server.mjs。在一边改问候语，另一边就能看到。",
-        },
-        {
-          icon: screens,
-          title: "换个角色试试",
-          body: "以 Sam 的身份打开同一个文件。只读成员可以查看内容和光标，不能改动代码。",
-        },
-      ]
-    : steps;
+  const instructions = standalone
+    ? offlineSteps
+    : demo
+      ? [
+          {
+            icon: key,
+            title: "选择一个体验账号",
+            body: "用 Mia 担任所有者，另开隐私窗口，以 Leo 的身份一起编辑。",
+          },
+          {
+            icon: folder,
+            title: "打开同一个文件",
+            body: "进入「一起写代码」，分别打开 server.mjs。在一边改问候语，另一边就能看到。",
+          },
+          {
+            icon: screens,
+            title: "换个角色试试",
+            body: "以 Sam 的身份打开同一个文件。只读成员可以查看内容和光标，不能改动代码。",
+          },
+        ]
+      : steps;
   return (
     <div className="welcome-width guide">
       <section id="start" aria-labelledby="start-heading">
@@ -255,15 +302,17 @@ function GettingStarted({ demo }: { demo: boolean }) {
       <section id="faq" aria-labelledby="faq-heading">
         <h2 id="faq-heading">常见问题</h2>
         <div>
-          {questions.map(({ title, body }) => (
-            <details key={title}>
-              <summary>
-                {title}
-                <Plus size={19} aria-hidden="true" />
-              </summary>
-              <p>{body}</p>
-            </details>
-          ))}
+          {(standalone ? offlineQuestions : questions).map(
+            ({ title, body }) => (
+              <details key={title}>
+                <summary>
+                  {title}
+                  <Plus size={19} aria-hidden="true" />
+                </summary>
+                <p>{body}</p>
+              </details>
+            ),
+          )}
         </div>
       </section>
     </div>
@@ -323,6 +372,10 @@ export function Welcome({
                 : "使用获邀的 GitHub 账号登录，"}
               <span>回到队友分享的工作区。</span>
             </p>
+          ) : standalone ? (
+            <p>
+              一个页面，两位搭档。<span>试试同步输入、撤销和断线重连。</span>
+            </p>
           ) : (
             <p>
               和队友实时编辑同一份代码，<span>断线重连后自动合并改动。</span>
@@ -330,7 +383,14 @@ export function Welcome({
           )}
           <div className="welcome-actions" id="demo">
             {demoFirst && tryDemo}
-            <LoginAction session={session} retry={retry} />
+            {standalone ? (
+              <a className="welcome-action" href="#start">
+                怎么玩
+                <ArrowRight size={18} aria-hidden="true" />
+              </a>
+            ) : (
+              <LoginAction session={session} retry={retry} />
+            )}
             {!demoFirst && tryDemo}
           </div>
         </div>
@@ -353,11 +413,7 @@ export function Welcome({
           onClose={() => {
             setShowDemo(false);
             if (location.hash === "#demo")
-              history.replaceState(
-                null,
-                "",
-                location.pathname + location.search,
-              );
+              history.replaceState(null, "", location.href.split("#")[0]);
           }}
         >
           <Suspense fallback={<p role="status">正在加载编辑器…</p>}>

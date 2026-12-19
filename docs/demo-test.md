@@ -20,7 +20,7 @@ GitHub Actions 使用 Ubuntu 预装的 Chrome，环境变量为 `WEFORGE_BROWSER
 
 [浏览器测试](../scripts/demo-browser.test.mjs) 为 Mia、Leo 和 Sam 分别创建独立的浏览器上下文。三人使用本地身份登录，连接同一工作区。
 
-1. Sam 在 375 像素宽的页面刷新服务状态，检查本地时间更新且页面没有横向溢出。体验服务未启动 Runner，状态页会显示部分依赖不可用。
+1. Sam 在 375 像素宽的页面刷新服务状态，检查本地时间更新且页面没有横向溢出。体验服务没有启用 Runner。API 与临时数据库正常时，状态页应显示「本地体验就绪」。
 2. Mia 在「一起写代码」中创建 `src/shared.txt`，Leo 和 Sam 打开同一文件链接。Mia、Leo 互相看到在线状态，Leo 能看见 Mia 的光标。
 3. Mia 输入 `Mia`，Leo 追加 `Leo`。Mia 撤销后，三人都应看到 `Leo`。Sam 只能阅读，服务端也会拒绝其创建文件的请求。
 4. Leo 断网后追加 `local`，页面显示未保存。Mia 在同一位置追加 `cloud`，筛选文件并将其移动到 `docs/joint.txt`。文件链接和 Mia 的编辑器实例保持不变。

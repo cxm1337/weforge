@@ -21,6 +21,8 @@
     "dev:server": "node --watch --env-file-if-exists=infra/dev/.env apps/server/src/index.ts",
     "start:server": "node --env-file-if-exists=infra/dev/.env apps/server/src/index.ts",
     "build": "npm run build --workspace @weforge/web",
+    "build:playground": "node scripts/build-playground.mjs",
+    "test:playground": "node --test scripts/playground-browser.test.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "format": "prettier --write package.json tsconfig.json apps packages scripts infra/dev/compose.yaml .github/workflows/ci.yml",
     "format:check": "prettier --check package.json tsconfig.json apps packages scripts infra/dev/compose.yaml .github/workflows/ci.yml",

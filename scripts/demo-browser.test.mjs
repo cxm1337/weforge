@@ -94,6 +94,8 @@ test(
       await sam.getByRole("link", { name: "服务状态" }).click();
       const time = sam.locator(".status-summary time");
       await time.waitFor();
+      await sam.getByText("本地体验就绪", { exact: true }).waitFor();
+      await sam.getByText("未启用", { exact: true }).waitFor();
       assert.match(await time.textContent(), /^\d{2}:\d{2}:\d{2}$/);
       const initialCheck = await time.getAttribute("datetime");
       await button(sam, "刷新状态").click();

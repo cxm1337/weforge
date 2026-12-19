@@ -44,6 +44,19 @@ jobs:
         run: |
           google-chrome --version
           npm run test:demo
+      - name: Verify the standalone playground with the network offline
+        env:
+          WEFORGE_BROWSER_CHANNEL: chrome
+        run: |
+          npm run build:playground
+          npm run test:playground
+      - name: Upload the standalone browser demo
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: WeForge
+          path: dist/playground/WeForge.html
+          if-no-files-found: error
       - name: Start local services
         run: |
           cp infra/dev/.env.example infra/dev/.env
@@ -61,6 +74,7 @@ jobs:
       - name: Run a Node template, preview it and recover changes after restart
         env:
           TEST_DATABASE_URL: postgresql://weforge:weforge-dev@127.0.0.1:5432/weforge
+          WEFORGE_BROWSER_CHANNEL: chrome
           WE_FORGE_RUNNER_BIN: ${{ runner.temp }}/weforge-runner
         run: node --test scripts/runtime-linux.test.mjs
       - name: Verify database outage

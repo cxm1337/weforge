@@ -24,9 +24,11 @@ export function ServiceStatus({ demo = false }: { demo?: boolean }) {
   const checks = status.kind === "checked" ? status.value.checks : undefined;
   const summary =
     status.kind === "checked"
-      ? status.value.status === "ready"
-        ? "所有服务就绪"
-        : "部分依赖不可用"
+      ? demo && checks?.database
+        ? "本地体验就绪"
+        : status.value.status === "ready"
+          ? "所有服务就绪"
+          : "部分依赖不可用"
       : pending
         ? "检查中…"
         : "无法连接 API";
@@ -62,7 +64,12 @@ export function ServiceStatus({ demo = false }: { demo?: boolean }) {
       up: pending ? undefined : status.kind === "checked",
     },
     { label: "PostgreSQL", icon: Database, up: checks?.database },
-    { label: "Runner", icon: Terminal, up: checks?.runner },
+    {
+      label: "Runner",
+      icon: Terminal,
+      up: demo ? undefined : checks?.runner,
+      disabled: demo,
+    },
   ];
   return (
     <main className="shell status-section">
@@ -101,7 +108,7 @@ export function ServiceStatus({ demo = false }: { demo?: boolean }) {
         </p>
       )}
       <ul className="services" aria-label="服务">
-        {services.map(({ label, icon: Icon, up }) => (
+        {services.map(({ label, icon: Icon, up, disabled }) => (
           <li key={label}>
             <span className="service-name">
               <Icon size={18} aria-hidden="true" />
@@ -111,7 +118,13 @@ export function ServiceStatus({ demo = false }: { demo?: boolean }) {
               className="service-state"
               data-state={up === undefined ? "unknown" : up ? "up" : "down"}
             >
-              {up === undefined ? "未知" : up ? "就绪" : "不可用"}
+              {disabled
+                ? "未启用"
+                : up === undefined
+                  ? "未知"
+                  : up
+                    ? "就绪"
+                    : "不可用"}
             </span>
           </li>
         ))}
