@@ -425,6 +425,46 @@ body {
   font-size: 14px;
   letter-spacing: 0;
 }
+.file-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  margin: 8px 8px 0;
+  padding: 0 8px;
+  color: var(--muted);
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.file-filter:focus-within {
+  outline: 2px solid #14845e;
+  outline-offset: 2px;
+}
+.file-filter > svg {
+  flex-shrink: 0;
+}
+.file-filter input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  padding: 7px 0;
+  font: inherit;
+  font-size: 13px;
+  color: #274439;
+  background: transparent;
+  border: 0;
+  outline: none;
+}
+.file-filter input::placeholder {
+  color: #718078;
+}
+.file-filter-empty {
+  margin: 0;
+  padding: 14px 15px;
+  color: var(--muted);
+  font-size: 13px;
+}
 .tools {
   gap: 2px;
 }
@@ -641,6 +681,9 @@ html:has(.dialog[open]) {
   }
   .file-heading {
     padding: 5px 10px;
+  }
+  .file-filter {
+    margin: 6px 8px 0;
   }
   .file-links {
     flex-direction: row;
