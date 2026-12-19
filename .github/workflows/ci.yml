@@ -10,7 +10,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@v6
@@ -31,7 +31,17 @@ jobs:
         run: |
           test -z "$(gofmt -l .)"
           go vet ./...
+          go test ./...
           go build -o "$RUNNER_TEMP/weforge-runner" .
+      - name: Exercise an isolated Node workspace on Linux
+        working-directory: services/runner
+        run: |
+          docker pull node:24-alpine
+          WE_FORGE_DOCKER_TEST=1 go test -timeout 120s -run '^TestDockerWorkspace$' -v .
+      - name: Verify the local demo in three independent browser contexts
+        run: |
+          npx playwright-core install --with-deps chromium
+          npm run test:demo
       - name: Start local services
         run: |
           cp infra/dev/.env.example infra/dev/.env
