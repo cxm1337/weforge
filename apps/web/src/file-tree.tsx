@@ -110,8 +110,14 @@ export function FileList({
     );
   }
   return (
-    <nav aria-label="文件列表" className="file-links">
-      {render(root, "", 0)}
+    <nav aria-label="文件列表" className="file-links" id="workspace-file-list">
+      {filtering && files.length === 0 ? (
+        <p className="file-filter-empty" role="status">
+          没有匹配的文件
+        </p>
+      ) : (
+        render(root, "", 0)
+      )}
     </nav>
   );
 }

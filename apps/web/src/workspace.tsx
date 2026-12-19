@@ -9,11 +9,13 @@ import {
   Plus,
   RefreshCw,
   Search,
+  X,
 } from "lucide-react";
 import {
   lazy,
   Suspense,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -52,6 +54,10 @@ const roleLabels: Record<WorkspaceRole, string> = {
 function workspaceUrl(workspaceId: string, fileId?: string) {
   const base = "/workspaces/" + encodeURIComponent(workspaceId);
   return fileId ? base + "?file=" + encodeURIComponent(fileId) : base;
+}
+
+function normalizeFileName(value: string) {
+  return value.normalize("NFC").toLowerCase();
 }
 
 function Role({ role }: { role: WorkspaceRole }) {
@@ -590,6 +596,7 @@ export function WorkspacePage({
   } = useResource<WorkspaceDetail>(path);
   const [dialog, setDialog] = useState<"share" | "file" | null>(null);
   const [filter, setFilter] = useState("");
+  const filterInput = useRef<HTMLInputElement>(null);
   const [managed, setManaged] = useState<WorkspaceFile | null>(null);
   const revisions = useRef(new Map<string, bigint>());
   function manageFile(file: WorkspaceFile) {
@@ -659,11 +666,17 @@ export function WorkspacePage({
       history.replaceState(null, "", workspaceUrl(workspaceId, file.id));
     }
   }, [selected, workspaceId, file]);
-  const keyword = filter.trim().toLowerCase();
-  const visibleFiles =
-    data?.files.filter((item) => item.name.toLowerCase().includes(keyword)) ??
-    [];
+  const keyword = normalizeFileName(filter.trim());
+  const visibleFiles = useMemo(
+    () =>
+      data?.files.filter((item) =>
+        normalizeFileName(item.name).includes(keyword),
+      ) ?? [],
+    [data?.files, keyword],
+  );
   const filtering = keyword.length > 0;
+  const currentHidden =
+    filtering && listed !== undefined && !visibleFiles.includes(listed);
   useEffect(() => {
     if (data)
       document.title = [file?.name, data.workspace.name, "WeForge"]
@@ -807,13 +820,15 @@ export function WorkspacePage({
                   )}
                 </div>
               </div>
-              <label className="file-filter">
+              <div className="file-filter">
                 <Search size={14} aria-hidden="true" />
                 <input
+                  ref={filterInput}
                   type="search"
                   value={filter}
                   placeholder="筛选文件"
                   aria-label="按文件名筛选"
+                  aria-controls="workspace-file-list"
                   autoComplete="off"
                   spellCheck={false}
                   onChange={(event) => setFilter(event.target.value)}
@@ -824,23 +839,42 @@ export function WorkspacePage({
                     }
                   }}
                 />
-              </label>
-              {visibleFiles.length > 0 ? (
-                <FileList
-                  files={visibleFiles}
-                  activeId={file?.id}
-                  filtering={filtering}
-                  href={(id) => workspaceUrl(workspaceId, id)}
-                  onSelect={selectFile}
-                  onManage={
-                    data.workspace.role === "viewer" ? undefined : manageFile
-                  }
-                />
-              ) : filtering ? (
-                <p className="file-filter-empty" role="status">
-                  没有匹配的文件
+                {filter && (
+                  <button
+                    type="button"
+                    className="file-filter-clear"
+                    title="清除筛选"
+                    aria-label="清除筛选"
+                    onClick={() => {
+                      setFilter("");
+                      filterInput.current?.focus();
+                    }}
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              {filtering && visibleFiles.length > 0 && (
+                <p className="file-filter-count" role="status">
+                  显示 {visibleFiles.length} / {data.files.length} 个文件
                 </p>
-              ) : null}
+              )}
+              {currentHidden && (
+                <p className="file-filter-current">
+                  当前打开：<span title={listed.name}>{listed.name}</span>
+                  （已被筛选隐藏）
+                </p>
+              )}
+              <FileList
+                files={visibleFiles}
+                activeId={file?.id}
+                filtering={filtering}
+                href={(id) => workspaceUrl(workspaceId, id)}
+                onSelect={selectFile}
+                onManage={
+                  data.workspace.role === "viewer" ? undefined : manageFile
+                }
+              />
             </aside>
             <div className="editor-slot">
               {file ? (
