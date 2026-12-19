@@ -1,5 +1,5 @@
 import { Activity, Database, RefreshCw, Server, Terminal } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   apiReadinessSchema,
   healthPaths,
@@ -32,16 +32,22 @@ export function ServiceStatus({ demo = false }: { demo?: boolean }) {
       : pending
         ? "检查中…"
         : "无法连接 API";
+  const recheck = useCallback(() => {
+    setStatus({ kind: "loading" });
+    setRefresh((previous) => previous + 1);
+  }, []);
   useEffect(() => {
     const controller = new AbortController();
+    let timedOut = false;
+    const timer = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 5000);
     async function check() {
       try {
         const response = await fetch(healthPaths.apiReady, {
           cache: "no-store",
-          signal: AbortSignal.any([
-            controller.signal,
-            AbortSignal.timeout(5000),
-          ]),
+          signal: controller.signal,
         });
         const value = apiReadinessSchema.parse(await response.json());
         if (response.status !== (value.status === "ready" ? 200 : 503))
@@ -49,13 +55,26 @@ export function ServiceStatus({ demo = false }: { demo?: boolean }) {
         if (!controller.signal.aborted)
           setStatus({ kind: "checked", value, checkedAt: new Date() });
       } catch {
-        if (!controller.signal.aborted)
+        if (!controller.signal.aborted || timedOut)
           setStatus({ kind: "offline", checkedAt: new Date() });
+      } finally {
+        window.clearTimeout(timer);
       }
     }
     void check();
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [refresh]);
+  useEffect(() => {
+    function onVisibilityChange() {
+      if (document.visibilityState === "visible") recheck();
+    }
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () =>
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [recheck]);
 
   const services = [
     {
@@ -94,10 +113,7 @@ export function ServiceStatus({ demo = false }: { demo?: boolean }) {
           disabled={pending}
           title="刷新状态"
           aria-label="刷新状态"
-          onClick={() => {
-            setStatus({ kind: "loading" });
-            setRefresh((previous) => previous + 1);
-          }}
+          onClick={recheck}
         >
           <RefreshCw size={16} aria-hidden="true" />
         </button>
