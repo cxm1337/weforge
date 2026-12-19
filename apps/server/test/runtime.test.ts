@@ -143,6 +143,9 @@ async function fixture(t: TestContext, enabled = true) {
       body: body && JSON.stringify(body),
     });
     const data = await res.json();
+    assert.match(res.headers.get("x-request-id") ?? "", /^[a-f0-9-]{36}$/);
+    if (status === 200 && body && "requestId" in body)
+      assert.equal(res.headers.get("x-request-id"), body.requestId);
     assert.equal(res.status, status, JSON.stringify(data));
     assert.ok(!("previewPort" in data));
     return data;

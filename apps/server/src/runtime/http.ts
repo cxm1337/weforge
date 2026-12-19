@@ -78,6 +78,7 @@ export function attachRuntime(
     const started = performance.now();
     let requestId: string = randomUUID();
     let action = "status";
+    response.setHeader("X-Request-Id", requestId);
     try {
       const write = request.method === "POST";
       if (!write && request.method !== "GET") {
@@ -110,6 +111,7 @@ export function attachRuntime(
       if (!parsed.success) throw new RequestError(400, "INVALID_STATE");
       const command = parsed.data;
       requestId = command.requestId;
+      response.setHeader("X-Request-Id", requestId);
       action = command.action;
       if (role === "viewer" && action !== "preview") throw inaccessible();
       if (!runner || !operations)

@@ -35,6 +35,25 @@ const maxFrameBytes = Math.ceil(maxUpdateBytes / 3) * 4 + 512;
 const maxQueuedBytes = 8 * 1024 * 1024;
 const maxConnections = 256;
 
+// Timings are opt-in because a busy editor may submit many updates per second.
+// Exclude user names, paths, cookie headers, cursor positions and source text.
+function timing(
+  event: "snapshot" | "save",
+  key: DocumentKey,
+  started: number,
+  requestId?: string,
+) {
+  if (process.env.WEFORGE_TIMINGS !== "1") return;
+  console.info(
+    JSON.stringify({
+      event,
+      ...key,
+      requestId: requestId ?? randomUUID(),
+      elapsedMs: Math.round(performance.now() - started),
+    }),
+  );
+}
+
 interface Peer {
   socket: WebSocket;
   request: IncomingMessage;
@@ -211,6 +230,7 @@ export function attachCollaboration(
       }
       prune();
     });
+    const joined = performance.now();
     enqueue(0, async () => {
       const state = await journal.recover(key);
       if (!(await authorized(peer, key))) return;
@@ -222,6 +242,7 @@ export function attachCollaboration(
         update: Buffer.from(state.update).toString("base64"),
       });
       peer.ready = true;
+      timing("snapshot", key, joined);
     });
 
     let nextCursor = 0;
@@ -284,6 +305,7 @@ export function attachCollaboration(
         return;
       }
       const { updateId, update } = parsed.data;
+      const received = performance.now();
       enqueue(
         data.byteLength,
         async () => {
@@ -304,6 +326,7 @@ export function attachCollaboration(
             revision: saved.revision.toString(),
           } as const;
           send(socket, { ...delivery, type: "durabilityAck" });
+          timing("save", key, received, updateId);
           if (saved.duplicate) return;
           await Promise.all(
             [...room.peers].map(async (other) => {
