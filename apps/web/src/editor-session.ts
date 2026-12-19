@@ -9,6 +9,7 @@ import {
   type WorkspaceRole,
 } from "@weforge/protocol/workspaces";
 import * as Y from "yjs";
+import type { PeerAwareness } from "./peer-awareness";
 
 export type EditorState = {
   connection: "connecting" | "online" | "offline" | "blocked";
@@ -42,6 +43,7 @@ export function openEditorSession(
   login: string | undefined,
   doc: Y.Doc,
   onState: (state: EditorState) => void,
+  awareness: PeerAwareness,
 ) {
   const key = JSON.stringify([login, workspaceId, fileId]);
   const pending =
@@ -50,6 +52,7 @@ export function openEditorSession(
   const controller = new AbortController();
   let socket: WebSocket | null = null;
   let timer: number | undefined;
+  let cursorTimer: number | undefined;
   let retryMs = 500;
   let inFlight: string | undefined;
   let receivedSnapshot = false;
@@ -66,7 +69,34 @@ export function openEditorSession(
     onState(state);
   }
 
+  function publishCursor() {
+    if (cursorTimer !== undefined || state.connection !== "online") return;
+    cursorTimer = window.setTimeout(() => {
+      cursorTimer = undefined;
+      if (
+        socket?.readyState !== WebSocket.OPEN ||
+        state.connection !== "online"
+      )
+        return;
+      socket.send(
+        JSON.stringify({
+          version: 1,
+          type: "presence",
+          selection: awareness.getLocalState()?.selection ?? null,
+        }),
+      );
+    }, 100);
+  }
+  function clearPeers() {
+    window.clearTimeout(cursorTimer);
+    cursorTimer = undefined;
+    awareness.leave();
+  }
+  function cursorChanged(_: unknown, origin: unknown) {
+    if (origin === "local") publishCursor();
+  }
   function disconnect() {
+    clearPeers();
     const previous = socket;
     socket = null;
     inFlight = undefined;
@@ -161,6 +191,7 @@ export function openEditorSession(
     current.onclose = (event) => {
       if (socket !== current) return;
       socket = null;
+      clearPeers();
       inFlight = undefined;
       if (event.code === 1008) block("工作区访问权限已失效。");
       else void retryAfterClose();
@@ -196,9 +227,14 @@ export function openEditorSession(
           receivedSnapshot = true;
           retryMs = 500;
           publish({ connection: "online", writable: role !== "viewer" });
+          publishCursor();
           flush();
         } else if (state.connection !== "online") {
           throw new Error("Missing snapshot");
+        } else if (event.type === "presence") {
+          awareness.receive(event);
+        } else if (event.type === "leave") {
+          awareness.leave(event.peerId);
         } else if (event.type === "update") {
           Y.applyUpdate(doc, decode(event.update), remote);
         } else if (
@@ -227,6 +263,7 @@ export function openEditorSession(
       event.returnValue = true;
     }
   }
+  awareness.on("update", cursorChanged);
   doc.on("update", localUpdate);
   window.addEventListener("beforeunload", beforeUnload);
   window.addEventListener("online", connect);
@@ -237,6 +274,7 @@ export function openEditorSession(
     closed = true;
     controller.abort();
     disconnect();
+    awareness.off("update", cursorChanged);
     doc.off("update", localUpdate);
     window.removeEventListener("beforeunload", beforeUnload);
     window.removeEventListener("online", connect);

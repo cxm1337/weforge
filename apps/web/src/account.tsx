@@ -1,4 +1,4 @@
-import { Github, LogOut } from "lucide-react";
+import { Github, LogOut, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 
 const authPath = "/api/v1/auth";
@@ -8,22 +8,23 @@ const timeoutMs = 5_000;
 export type Session =
   | { kind: "loading" }
   | { kind: "unavailable" }
-  | { kind: "signedOut" }
-  | { kind: "signedIn"; login: string };
+  | { kind: "signedOut"; demo?: boolean }
+  | { kind: "signedIn"; login: string; demo?: boolean };
 
 function readSession(payload: unknown): Session {
   if (typeof payload !== "object" || payload === null || !("user" in payload)) {
     return { kind: "unavailable" };
   }
   const { user } = payload;
-  if (user === null) return { kind: "signedOut" };
+  const demo = "demo" in payload && payload.demo === true;
+  if (user === null) return { kind: "signedOut", demo };
   if (
     typeof user === "object" &&
     "login" in user &&
     typeof user.login === "string" &&
     user.login.trim()
   ) {
-    return { kind: "signedIn", login: user.login };
+    return { kind: "signedIn", login: user.login, demo };
   }
   return { kind: "unavailable" };
 }
@@ -150,7 +151,14 @@ export function Account({
   }
 
   return (
-    <div className="account" role="group" aria-label="GitHub 账号" lang="zh-CN">
+    <div
+      className="account"
+      role="group"
+      aria-label={
+        "demo" in session && session.demo ? "本地体验账号" : "GitHub 账号"
+      }
+      lang="zh-CN"
+    >
       {session.kind === "loading" && (
         <span role="status">正在检查登录状态</span>
       )}
@@ -160,17 +168,26 @@ export function Account({
       {session.kind === "signedOut" && (
         <a
           className="button primary"
-          href={githubLoginPath}
+          href={session.demo ? "/login" : githubLoginPath}
           onClick={rememberWorkspace}
         >
-          <Github aria-hidden="true" size={16} />
-          使用 GitHub 登录
+          {session.demo ? (
+            <UserRound size={16} aria-hidden="true" />
+          ) : (
+            <Github aria-hidden="true" size={16} />
+          )}
+          {session.demo ? "登录本地体验" : "使用 GitHub 登录"}
         </a>
       )}
       {session.kind === "signedIn" && (
         <>
           <span className="account-login" title={session.login}>
-            <Github aria-hidden="true" size={16} />
+            {session.demo ? (
+              <UserRound size={16} aria-hidden="true" />
+            ) : (
+              <Github aria-hidden="true" size={16} />
+            )}
+            {session.demo && "本地体验 · "}
             {session.login}
           </span>
           <button

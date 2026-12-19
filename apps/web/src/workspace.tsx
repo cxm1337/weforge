@@ -34,6 +34,7 @@ import {
 import { ApiError, errorMessage, request, useResource } from "./workspace-api";
 import { githubLoginPath, rememberWorkspace } from "./account";
 import { Dialog } from "./dialog";
+import { FileDialog, FileList, invalidPath } from "./file-tree";
 import folder from "./art/folder.png";
 
 const WorkspaceEditor = lazy(async () => ({
@@ -86,11 +87,12 @@ function CreateDialog({
   onClose,
 }: {
   kind: "workspace" | "file";
-  onCreate: (name: string) => Promise<void>;
+  onCreate: (name: string, template?: "node") => Promise<void>;
   onClose: () => void;
 }) {
   const file = kind === "file";
   const [name, setName] = useState("");
+  const [template, setTemplate] = useState<"empty" | "node">("empty");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
@@ -99,17 +101,16 @@ function CreateDialog({
       name,
     });
     if (!parsed.success) {
-      setError(
-        file
-          ? "请输入有效的根目录文件名，不能包含路径。"
-          : "请输入有效的工作区名称。",
-      );
+      setError(file ? invalidPath : "请输入有效的工作区名称。");
       return;
     }
     setBusy(true);
     setError("");
     try {
-      await onCreate(parsed.data.name);
+      await onCreate(
+        parsed.data.name,
+        !file && template === "node" ? "node" : undefined,
+      );
       onClose();
     } catch (reason) {
       setError(errorMessage(reason, file ? "file" : undefined));
@@ -126,16 +127,34 @@ function CreateDialog({
     >
       <form onSubmit={submit}>
         <label className="field">
-          {file ? "文件名" : "工作区名称"}
+          {file ? "文件路径" : "工作区名称"}
           <input
             autoFocus
             required
-            maxLength={file ? 255 : 100}
-            placeholder={file ? "例如 index.ts" : "例如 前端工具库"}
+            maxLength={file ? 512 : 100}
+            placeholder={file ? "例如 src/index.ts" : "例如 前端工具库"}
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
         </label>
+        {file ? (
+          <p className="field-hint">
+            用 / 分隔目录和文件名，缺少的目录会自动创建。
+          </p>
+        ) : (
+          <label className="field workspace-template">
+            项目模板
+            <select
+              value={template}
+              onChange={(event) =>
+                setTemplate(event.target.value === "node" ? "node" : "empty")
+              }
+            >
+              <option value="empty">空白</option>
+              <option value="node">Node.js 示例</option>
+            </select>
+          </label>
+        )}
         {error && (
           <p className="error" role="alert">
             {error}
@@ -164,10 +183,10 @@ export function Dashboard({ login }: { login: string }) {
     workspacesPath,
   );
   const [creating, setCreating] = useState(false);
-  async function create(name: string) {
+  async function create(name: string, template?: "node") {
     const { workspace } = await request<{ workspace: Workspace }>(
       workspacesPath,
-      { name },
+      { name, template },
     );
     location.assign(workspaceUrl(workspace.id));
   }
@@ -256,10 +275,12 @@ export function Dashboard({ login }: { login: string }) {
 function ShareDialog({
   detail,
   onMember,
+  onRemove,
   onClose,
 }: {
   detail: WorkspaceDetail;
   onMember: (member: WorkspaceMember) => void;
+  onRemove: (id: string) => void;
   onClose: () => void;
 }) {
   const [login, setLogin] = useState("");
@@ -301,6 +322,40 @@ function ShareDialog({
       setLogin("");
     } catch (reason) {
       setError(errorMessage(reason, "member"));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function remove(member: WorkspaceMember) {
+    if (
+      busy ||
+      !window.confirm(
+        "确定移除 " + member.login + "？对方将无法再访问该工作区。",
+      )
+    )
+      return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await request(
+        workspacesPath +
+          "/" +
+          detail.workspace.id +
+          "/members/" +
+          member.id +
+          "/remove",
+        {},
+      );
+      onRemove(member.id);
+      setNotice("已移除 " + member.login + "。");
+      if (login.toLowerCase() === member.login.toLowerCase()) setLogin("");
+    } catch (reason) {
+      setError(
+        reason instanceof ApiError && reason.status === 404
+          ? "成员已变更，请刷新列表后重试。"
+          : errorMessage(reason, "member"),
+      );
     } finally {
       setBusy(false);
     }
@@ -385,27 +440,39 @@ function ShareDialog({
       </h3>
       <ul className="members">
         {detail.members.map((member) => (
-          <li key={member.login}>
+          <li key={member.id}>
             <span className="member-name">
               <Github size={16} aria-hidden="true" />
               {member.login}
             </span>
             {owner && member.role !== "owner" ? (
-              <button
-                type="button"
-                className="member-role"
-                title={"修改 " + member.login + " 的权限"}
-                aria-label={"修改 " + member.login + " 的权限"}
-                onClick={() => {
-                  setLogin(member.login);
-                  setRole(member.role === "viewer" ? "viewer" : "editor");
-                  setError("");
-                  setNotice("");
-                  loginInput.current?.focus();
-                }}
-              >
-                {roleLabels[member.role]}
-              </button>
+              <div className="member-actions">
+                <button
+                  type="button"
+                  disabled={busy}
+                  className="member-role"
+                  title={"修改 " + member.login + " 的权限"}
+                  aria-label={"修改 " + member.login + " 的权限"}
+                  onClick={() => {
+                    setLogin(member.login);
+                    setRole(member.role === "viewer" ? "viewer" : "editor");
+                    setError("");
+                    setNotice("");
+                    loginInput.current?.focus();
+                  }}
+                >
+                  {roleLabels[member.role]}
+                </button>
+                <button
+                  type="button"
+                  className="member-role member-remove"
+                  disabled={busy}
+                  aria-label={"移除成员 " + member.login}
+                  onClick={() => void remove(member)}
+                >
+                  移除
+                </button>
+              </div>
             ) : (
               <Role role={member.role} />
             )}
@@ -426,13 +493,47 @@ export function WorkspacePage({
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const path = workspacesPath + "/" + encodeURIComponent(workspaceId);
-  const { data, setData, error, refresh } = useResource<WorkspaceDetail>(path);
+  const {
+    data: live,
+    setData,
+    error,
+    refresh,
+  } = useResource<WorkspaceDetail>(path);
   const [dialog, setDialog] = useState<"share" | "file" | null>(null);
   const [filter, setFilter] = useState("");
-  const selected = new URLSearchParams(location.search).get("file");
-  const file = selected
+  const [managed, setManaged] = useState<WorkspaceFile | null>(null);
+  const [selected, setSelected] = useState(() =>
+    new URLSearchParams(location.search).get("file"),
+  );
+  // Keep the editor mounted even when a refresh reports a deletion or a
+  // revoked membership. The user can still copy their unacknowledged edits.
+  const [draft, setDraft] = useState<{
+    file: WorkspaceFile;
+    workspace: Workspace;
+  } | null>(null);
+  const data: WorkspaceDetail | undefined =
+    live ??
+    (draft
+      ? {
+          workspace: { ...draft.workspace, role: "viewer" },
+          files: [],
+          members: [],
+        }
+      : undefined);
+  const listed = selected
     ? data?.files.find((item) => item.id === selected)
     : (data?.files.find((item) => item.name === "README.md") ?? data?.files[0]);
+  const file = listed ?? draft?.file;
+  const detached =
+    draft && (!listed || live?.workspace.role !== draft.workspace.role);
+  useEffect(() => {
+    // Resolve the initial README (or first file) once. A move, a new README
+    // or a changed sort order must not silently switch the active document.
+    if (!selected && file) {
+      setSelected(file.id);
+      history.replaceState(null, "", workspaceUrl(workspaceId, file.id));
+    }
+  }, [selected, workspaceId, file]);
   const keyword = filter.trim().toLowerCase();
   const visibleFiles =
     data?.files.filter((item) => item.name.toLowerCase().includes(keyword)) ??
@@ -457,7 +558,31 @@ export function WorkspacePage({
           ),
         },
     );
-    location.assign(workspaceUrl(workspaceId, file.id));
+    if (!draft) location.assign(workspaceUrl(workspaceId, file.id));
+  }
+  function changeFile(
+    previous: WorkspaceFile,
+    replacement: WorkspaceFile | null,
+  ) {
+    setData(
+      (prev) =>
+        prev && {
+          ...prev,
+          files: prev.files
+            .flatMap((item) =>
+              item.id !== previous.id
+                ? [item]
+                : replacement
+                  ? [replacement]
+                  : [],
+            )
+            .sort((a, b) => a.name.localeCompare(b.name)),
+        },
+    );
+    if (!replacement && selected === previous.id && !draft) {
+      history.replaceState(null, "", workspaceUrl(workspaceId));
+      setSelected(null);
+    }
   }
   function updateMember(member: WorkspaceMember) {
     setData(
@@ -465,11 +590,18 @@ export function WorkspacePage({
         prev && {
           ...prev,
           members: [
-            ...prev.members.filter(
-              (item) => item.login.toLowerCase() !== member.login.toLowerCase(),
-            ),
+            ...prev.members.filter((item) => item.id !== member.id),
             member,
           ],
+        },
+    );
+  }
+  function removeMember(id: string) {
+    setData(
+      (prev) =>
+        prev && {
+          ...prev,
+          members: prev.members.filter((item) => item.id !== id),
         },
     );
   }
@@ -488,11 +620,20 @@ export function WorkspacePage({
               <h1>{data.workspace.name}</h1>
               <Role role={data.workspace.role} />
             </div>
-            <button className="button" onClick={() => setDialog("share")}>
+            <button
+              className="button"
+              disabled={!live}
+              onClick={() => setDialog("share")}
+            >
               <Users size={16} aria-hidden="true" />
               分享工作区
             </button>
           </div>
+          {detached && (
+            <p className="notice" role="alert">
+              文件或权限已变更。请在关闭页面前复制未保存的内容。
+            </p>
+          )}
           <div className="workbench">
             <aside className="file-sidebar" aria-label="工作区文件">
               <div className="file-heading">
@@ -539,19 +680,15 @@ export function WorkspacePage({
                 />
               </label>
               {visibleFiles.length > 0 ? (
-                <nav aria-label="文件列表" className="file-links">
-                  {visibleFiles.map((item) => (
-                    <a
-                      key={item.id}
-                      href={workspaceUrl(workspaceId, item.id)}
-                      aria-current={item.id === file?.id ? "page" : undefined}
-                      title={item.name}
-                    >
-                      <FileCode2 size={16} aria-hidden="true" />
-                      <span>{item.name}</span>
-                    </a>
-                  ))}
-                </nav>
+                <FileList
+                  files={visibleFiles}
+                  activeId={file?.id}
+                  filtering={filtering}
+                  href={(id) => workspaceUrl(workspaceId, id)}
+                  onManage={
+                    data.workspace.role === "viewer" ? undefined : setManaged
+                  }
+                />
               ) : filtering ? (
                 <p className="file-filter-empty" role="status">
                   没有匹配的文件
@@ -566,9 +703,16 @@ export function WorkspacePage({
                     workspaceId={workspaceId}
                     fileId={file.id}
                     fileName={file.name}
-                    role={data.workspace.role}
+                    role={draft?.workspace.role ?? data.workspace.role}
                     login={login}
-                    onDirtyChange={onDirtyChange}
+                    onDirtyChange={(dirty) => {
+                      setDraft((prev) =>
+                        dirty
+                          ? (prev ?? { file, workspace: data.workspace })
+                          : null,
+                      );
+                      onDirtyChange(dirty);
+                    }}
                   />
                 </Suspense>
               ) : (
@@ -586,14 +730,24 @@ export function WorkspacePage({
               )}
             </div>
           </div>
-          {dialog === "share" && (
+          {managed && data.workspace.role !== "viewer" && (
+            <FileDialog
+              workspaceId={workspaceId}
+              file={managed}
+              dirty={draft?.file.id === managed.id}
+              onChanged={(replacement) => changeFile(managed, replacement)}
+              onClose={() => setManaged(null)}
+            />
+          )}
+          {live && dialog === "share" && (
             <ShareDialog
               detail={data}
               onMember={updateMember}
+              onRemove={removeMember}
               onClose={() => setDialog(null)}
             />
           )}
-          {dialog === "file" && (
+          {data.workspace.role !== "viewer" && dialog === "file" && (
             <CreateDialog
               kind="file"
               onCreate={createFile}

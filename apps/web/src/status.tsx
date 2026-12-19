@@ -17,7 +17,7 @@ function formatLocalTime(date: Date) {
     .join(":");
 }
 
-export function ServiceStatus() {
+export function ServiceStatus({ demo = false }: { demo?: boolean }) {
   const [status, setStatus] = useState<Status>({ kind: "loading" });
   const [refresh, setRefresh] = useState(0);
   const pending = status.kind === "loading";
@@ -95,6 +95,11 @@ export function ServiceStatus() {
           <RefreshCw size={16} aria-hidden="true" />
         </button>
       </div>
+      {demo && (
+        <p className="field-hint">
+          本地体验只启动编辑和保存服务。Runner 未启用，不影响协作。
+        </p>
+      )}
       <ul className="services" aria-label="服务">
         {services.map(({ label, icon: Icon, up }) => (
           <li key={label}>

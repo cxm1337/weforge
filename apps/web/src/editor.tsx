@@ -1,10 +1,11 @@
-import { FileCode2, LockKeyhole } from "lucide-react";
+import { FileCode2, LockKeyhole, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api.js";
 import * as Y from "yjs";
 import type { WorkspaceRole } from "@weforge/protocol/workspaces";
 import { createDocumentEditor } from "./document-editor";
 import { openEditorSession, type EditorState } from "./editor-session";
+import { PeerAwareness } from "./peer-awareness";
 import "./editor.css";
 
 interface EditorProps {
@@ -40,15 +41,27 @@ export function WorkspaceEditor({
   const host = useRef<HTMLDivElement>(null);
   const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [state, setState] = useState(initial);
+  const [peers, setPeers] = useState<string[]>([]);
   const dirtyCallback = useRef(onDirtyChange);
   dirtyCallback.current = onDirtyChange;
 
   useEffect(() => {
     const doc = new Y.Doc();
-    const { editor, dispose } = createDocumentEditor(host.current!, doc, {
-      readOnly: true,
-      ariaLabel: "文件编辑器",
-    });
+    const awareness = new PeerAwareness(doc);
+    const showPeers = () => setPeers(awareness.logins);
+    awareness.on("change", showPeers);
+    const { editor, dispose } = createDocumentEditor(
+      host.current!,
+      doc,
+      {
+        readOnly: true,
+        unicodeHighlight: { ambiguousCharacters: false },
+        wordWrap: "bounded",
+        wordWrapColumn: 120,
+        ariaLabel: "文件编辑器",
+      },
+      awareness,
+    );
     instance.current = editor;
     let writable = false;
 
@@ -66,8 +79,10 @@ export function WorkspaceEditor({
         setState(next);
         dirtyCallback.current?.(next.pending > 0);
       },
+      awareness,
     );
     return () => {
+      awareness.off("change", showPeers);
       close();
       dirtyCallback.current?.(false);
       dispose();
@@ -103,6 +118,15 @@ export function WorkspaceEditor({
           <FileCode2 aria-hidden="true" size={16} />
           <span title={fileName}>{fileName}</span>
         </div>
+        {peers.length > 0 && (
+          <span className="editor-peers" title={peers.join("、")}>
+            <Users size={14} aria-hidden="true" />
+            <span>
+              {peers.slice(0, 2).join("、")}
+              {peers.length > 2 && " 等 " + peers.length + " 人"} 在线
+            </span>
+          </span>
+        )}
         {role === "viewer" && (
           <span className="editor-mode">
             <LockKeyhole aria-hidden="true" size={13} />

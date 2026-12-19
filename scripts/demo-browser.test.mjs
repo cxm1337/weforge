@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { existsSync } from "node:fs";
+import { test } from "node:test";
+import { chromium } from "playwright-core";
+
+const port = String(Number(process.env.DEMO_PORT ?? "5196"));
+const origin = "http://127.0.0.1:" + port;
+
+async function startDemo(t) {
+  assert.ok(
+    existsSync(new URL("../apps/web/dist/index.html", import.meta.url)),
+    "Run npm run build before the browser test.",
+  );
+  const demo = fork(new URL("./demo.mjs", import.meta.url), {
+    env: { ...process.env, DEMO_PORT: port },
+    stdio: ["ignore", "inherit", "inherit", "ipc"],
+    windowsHide: true,
+  });
+  const exited = once(demo, "exit");
+  t.after(async () => {
+    if (demo.connected) demo.send("close");
+    const [code, signal] = await exited;
+    assert.equal(code, 0, "Demo stopped unexpectedly: " + (signal ?? code));
+  });
+  // Wait for this child to bind its own port. Connecting to an unrelated
+  // instance already listening there could alter someone else's demo data.
+  const [message] = await Promise.race([
+    once(demo, "message", { signal: AbortSignal.timeout(60_000) }),
+    exited.then(() => {
+      throw new Error("Demo exited before startup");
+    }),
+  ]);
+  assert.equal(message, "ready");
+}
+
+const button = (page, name) => page.getByRole("button", { name, exact: true });
+const connection = (page, state) =>
+  page.locator('.editor-connection[data-state="' + state + '"]').waitFor();
+const saved = (page) =>
+  page
+    .locator(".editor-statusbar")
+    .getByText("已保存", { exact: true })
+    .waitFor();
+const lines = (page) => page.locator(".editor-host .view-lines");
+
+async function signIn(browser, login, errors) {
+  const context = await browser.newContext({ locale: "zh-CN" });
+  const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
+  page.on("pageerror", (error) => errors.push(login + ": " + error.message));
+  await page.goto(origin + "/login");
+  await page.getByRole("button", { name: new RegExp(login) }).click();
+  await page.locator(".account-login").filter({ hasText: login }).waitFor();
+  return page;
+}
+
+async function append(page, text) {
+  await lines(page).click({ position: { x: 10, y: 8 } });
+  await page.keyboard.press("ControlOrMeta+End");
+  // Insert as a single edit so the undo assertion is independent of typing speed.
+  await page.keyboard.insertText(text);
+}
+
+// Keep the test document to one short ASCII line so the DOM shows all of
+// Monaco's text, even when a presence decoration splits it into several spans.
+async function expectText(page, ...expected) {
+  await page.waitForFunction(
+    (values) =>
+      values.includes(
+        document.querySelector(".editor-host .view-lines")?.textContent,
+      ),
+    expected,
+  );
+}
+
+test(
+  "three demo accounts share a durable document with independent editing rights",
+  { timeout: 180_000 },
+  async (t) => {
+    await startDemo(t);
+    const edge =
+      process.platform === "win32" && !existsSync(chromium.executablePath());
+    const browser = await chromium.launch(edge ? { channel: "msedge" } : {});
+    try {
+      const errors = [];
+      const [mia, leo, sam] = await Promise.all(
+        ["Mia", "Leo", "Sam"].map((login) => signIn(browser, login, errors)),
+      );
+      await sam.setViewportSize({ width: 375, height: 812 });
+      await sam.getByRole("link", { name: "服务状态" }).click();
+      const time = sam.locator(".status-summary time");
+      await time.waitFor();
+      assert.match(await time.textContent(), /^\d{2}:\d{2}:\d{2}$/);
+      const initialCheck = await time.getAttribute("datetime");
+      await button(sam, "刷新状态").click();
+      await sam.waitForFunction((before) => {
+        const current = document.querySelector(".status-summary time");
+        return current && current.dateTime !== before;
+      }, initialCheck);
+      assert.ok(
+        await sam.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      );
+      await mia.getByRole("link", { name: /一起写代码/ }).click();
+      await button(mia, "新建文件").click();
+      await mia.getByLabel("文件路径").fill("src/shared.txt");
+      await button(mia, "创建").click();
+      await mia.locator('.editor-filename [title="src/shared.txt"]').waitFor();
+      await connection(mia, "online");
+      const shared = new URL(mia.url());
+      assert.ok(shared.searchParams.get("file"));
+      await Promise.all(
+        [leo, sam].map(async (page) => {
+          await page.goto(shared.href);
+          await connection(page, "online");
+        }),
+      );
+      await mia.locator(".editor-peers").filter({ hasText: "Leo" }).waitFor();
+      await leo.locator(".editor-peers").filter({ hasText: "Mia" }).waitFor();
+
+      await append(mia, "Mia");
+      await saved(mia);
+      await expectText(leo, "Mia");
+      await mia.keyboard.press("Shift+ArrowLeft");
+      await leo.locator(".editor-host .yRemoteSelectionHead").first().waitFor();
+      await append(leo, "Leo");
+      await saved(leo);
+      await expectText(mia, "MiaLeo");
+      await lines(mia).click({ position: { x: 10, y: 8 } });
+      await mia.keyboard.press("ControlOrMeta+z");
+      await expectText(leo, "Leo");
+      await saved(mia);
+      await expectText(sam, "Leo");
+      t.diagnostic("Login, remote cursor and per-user undo verified.");
+
+      await sam.locator(".editor-mode").getByText("只读").waitFor();
+      assert.equal(await button(sam, "新建文件").count(), 0);
+      assert.equal(await sam.locator(".file-actions").count(), 0);
+      await append(sam, "forbidden");
+      assert.equal(await lines(sam).textContent(), "Leo");
+      const denied = await sam.request.post(
+        origin + "/api/v1" + shared.pathname + "/files",
+        {
+          headers: { origin },
+          data: { name: "forbidden.txt" },
+        },
+      );
+      assert.equal(denied.status(), 403);
+
+      await leo.context().setOffline(true);
+      await connection(leo, "offline");
+      await mia
+        .locator(".editor-peers")
+        .filter({ hasText: "Leo" })
+        .waitFor({ state: "hidden" });
+      await append(leo, "local");
+      await leo.locator('.editor-statusbar [data-unsaved="true"]').waitFor();
+      await expectText(leo, "Leolocal");
+      await append(mia, "cloud");
+      await saved(mia);
+      await expectText(sam, "Leocloud");
+
+      const filter = mia.getByRole("searchbox", { name: "按文件名筛选" });
+      await filter.fill(" SHARED ");
+      await mia
+        .locator(".file-links a")
+        .getByText("src/shared.txt", { exact: true })
+        .waitFor();
+      assert.deepEqual(await mia.locator(".file-links a").allTextContents(), [
+        "src/shared.txt",
+      ]);
+      await filter.press("Escape");
+      await mia.getByRole("link", { name: "README.md", exact: true }).waitFor();
+      const editor = await mia
+        .locator(".editor-host .monaco-editor")
+        .elementHandle();
+      await button(mia, "管理文件 src/shared.txt").click();
+      await mia.getByLabel("文件路径").fill("docs/joint.txt");
+      await button(mia, "保存").click();
+      await mia.locator('.editor-filename [title="docs/joint.txt"]').waitFor();
+      assert.equal(mia.url(), shared.href);
+      assert.ok(await editor.evaluate((element) => element.isConnected));
+      await leo.context().setOffline(false);
+      await connection(leo, "online");
+      await saved(leo);
+      // Both clients inserted at the same position. Either Yjs order is valid,
+      // provided all three clients receive the same complete, durable result.
+      await expectText(leo, "Leolocalcloud", "Leocloudlocal");
+      const merged = await lines(leo).textContent();
+      await Promise.all([mia, sam].map((page) => expectText(page, merged)));
+      await leo.reload();
+      await connection(leo, "online");
+      await leo.locator('.editor-filename [title="docs/joint.txt"]').waitFor();
+      await expectText(leo, merged);
+      t.diagnostic(
+        "Filtering, stable file IDs, offline merge and reload verified.",
+      );
+
+      await button(mia, "分享工作区").click();
+      mia.once("dialog", (dialog) => dialog.accept());
+      await button(mia, "移除成员 Sam").click();
+      await mia.getByText("已移除 Sam。", { exact: true }).waitFor();
+      await button(mia, "关闭").click();
+      // Publishing the next edit triggers authorization on the existing socket.
+      await append(mia, "next");
+      await saved(mia);
+      await expectText(leo, merged + "next");
+      await connection(sam, "blocked");
+      assert.equal(await lines(sam).textContent(), merged);
+      await sam.reload();
+      await sam
+        .getByRole("alert")
+        .filter({ hasText: "无法访问这个工作区" })
+        .waitFor();
+      assert.equal(await sam.locator(".workspace-editor").count(), 0);
+
+      await button(leo, "退出").click();
+      await leo
+        .getByRole("link", { name: "登录本地体验", exact: true })
+        .first()
+        .waitFor();
+      await leo.goto(origin + "/login");
+      await leo.getByRole("button", { name: /Leo/ }).waitFor();
+      await expectText(mia, merged + "next");
+      assert.deepEqual(errors, []);
+      t.diagnostic(
+        "Viewer restrictions, live revocation and isolated logout verified.",
+      );
+    } finally {
+      await browser.close();
+    }
+  },
+);

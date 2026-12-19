@@ -13,6 +13,9 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "demo": "npm run build && node scripts/demo.mjs",
+    "test:local": "node scripts/test-local.mjs",
+    "test:demo": "node --test scripts/demo-browser.test.mjs",
     "test:collab": "node --test apps/server/test/*.test.ts apps/web/test/*.test.ts",
     "dev:web": "npm run dev --workspace @weforge/web --",
     "dev:server": "node --watch --env-file-if-exists=infra/dev/.env apps/server/src/index.ts",
@@ -25,7 +28,10 @@
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "embedded-postgres": "16.16.0-beta.19",
+    "playwright-core": "1.58.2",
     "prettier": "^3.7.0",
+    "sirv": "^3.0.2",
     "typescript": "~5.9.0"
   }
 }

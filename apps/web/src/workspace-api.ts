@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export class ApiError extends Error {
   readonly status: number;
@@ -33,17 +33,21 @@ export function errorMessage(error: unknown, context?: "file" | "member") {
     switch (error.status) {
       case 400:
         return context === "file"
-          ? "请输入有效的根目录文件名。"
+          ? "请输入有效的相对文件路径。"
           : "输入格式有误，请检查后重试。";
       case 401:
         return "登录已过期，请重新登录。";
       case 403:
         return "当前账号没有执行此操作的权限。";
       case 404:
+        if (context === "file")
+          return "文件已不存在或访问权限已变更，请刷新文件列表。";
         return context === "member"
           ? "找不到该 GitHub 用户。请确认用户名，并请对方先登录一次 WeForge。"
           : "无法访问这个工作区。请向所有者确认链接和成员权限。";
       case 409:
+        if (context === "file")
+          return "路径已被占用，或文件已被修改。请刷新文件列表、核对路径后重试。";
         return context === "member"
           ? "无法修改此成员的权限，请确认账号以及所有者身份。"
           : "同名文件已存在。";
@@ -53,26 +57,30 @@ export function errorMessage(error: unknown, context?: "file" | "member") {
 }
 
 export function useResource<T>(path: string) {
-  const [data, setData] = useState<T>();
+  const [data, storeData] = useState<T>();
   const [error, setError] = useState<Error>();
   const [version, setVersion] = useState(0);
+  const pending = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
+    pending.current = controller;
     request<T>(path, undefined, controller.signal).then(
       (value) => {
         if (!controller.signal.aborted) {
-          setData(value);
+          pending.current = null;
+          storeData(value);
           setError(undefined);
         }
       },
       (reason: Error) => {
         if (!controller.signal.aborted) {
+          pending.current = null;
           setError(reason);
           if (
             reason instanceof ApiError &&
             [401, 403, 404].includes(reason.status)
           )
-            setData(undefined);
+            storeData(undefined);
         }
       },
     );
@@ -80,7 +88,16 @@ export function useResource<T>(path: string) {
   }, [path, version]);
   return {
     data,
-    setData,
+    setData(update: Parameters<typeof storeData>[0]) {
+      // An earlier refresh can complete after a confirmed move or deletion.
+      // Restart that read so it cannot reintroduce the old path or membership.
+      if (pending.current) {
+        pending.current.abort();
+        setVersion((value) => value + 1);
+      }
+      storeData(update);
+      setError(undefined);
+    },
     error,
     refresh: () => setVersion((value) => value + 1),
   };

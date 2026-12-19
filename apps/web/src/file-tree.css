@@ -1,0 +1,82 @@
+.file-directory > summary {
+  cursor: pointer;
+  color: #425749;
+  padding-block: 7px;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.file-directory > summary:focus-visible {
+  outline: 2px solid #14845e;
+}
+.file-directory > summary svg {
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+.file-entry {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  min-width: 0;
+}
+.file-links .file-entry a {
+  flex: 1;
+  min-width: 0;
+}
+.file-entry .file-actions {
+  background: transparent;
+  border-color: transparent;
+  width: 26px;
+  height: 26px;
+}
+.file-warning {
+  overflow-wrap: anywhere;
+}
+.file-form-actions {
+  flex-wrap: wrap;
+}
+.file-form-actions .file-delete {
+  margin-right: auto;
+  color: #9c3922;
+}
+.file-form-actions .file-confirm-delete {
+  color: white;
+  background: #a4442e;
+  border-color: #a4442e;
+}
+.file-form-actions .file-confirm-delete:hover:not(:disabled) {
+  background: #87321f;
+  border-color: #87321f;
+}
+.workspace-template {
+  margin-top: 15px;
+}
+.member-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.member-actions .member-remove {
+  color: #a4442e;
+}
+@media (max-width: 680px) {
+  .file-links:not(:has(.file-directory)) {
+    flex-wrap: wrap;
+    max-height: 132px;
+    overflow-y: auto;
+  }
+  .file-links:has(.file-directory) {
+    flex-direction: column;
+    max-height: 180px;
+    overflow-y: auto;
+  }
+  .file-links:has(.file-directory) .file-entry a {
+    max-width: none;
+  }
+  .file-links:not(:has(.file-directory)) .file-entry a {
+    flex: none;
+  }
+}

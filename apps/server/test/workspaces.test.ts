@@ -4,12 +4,19 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { after, before, test, type TestContext } from "node:test";
 import { Pool } from "pg";
+import * as Y from "yjs";
 import {
+  filePathSchema,
   workspacesPath,
   type Workspace,
   type WorkspaceDetail,
+  type WorkspaceFile,
 } from "@weforge/protocol/workspaces";
-import { createSession, revokeSession } from "../src/auth/store.ts";
+import {
+  createSession,
+  revokeSession,
+  sessionIdentity,
+} from "../src/auth/store.ts";
 import { CollaborationJournal, migrateJournal } from "../src/collab/journal.ts";
 import { createWorkspaceHandler } from "../src/workspaces.ts";
 
@@ -33,7 +40,13 @@ async function fixture(t: TestContext) {
   const base = `http://127.0.0.1:${address.port}${workspacesPath}`;
   t.after(async () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
-    for (const table of ["documents", "memberships", "workspaces"]) {
+    for (const table of [
+      "updates",
+      "receipts",
+      "documents",
+      "memberships",
+      "workspaces",
+    ]) {
       await pool.query(
         `DELETE FROM weforge_collab.${table} WHERE workspace_id = ANY($1::uuid[])`,
         [workspaceIds],
@@ -53,6 +66,8 @@ async function fixture(t: TestContext) {
     const login = "member-" + id;
     users.push(id);
     const token = await createSession(pool, { id, login });
+    const identity = await sessionIdentity(pool, token);
+    assert.ok(identity);
     const cookie = "weforge_session=" + token;
     const get = (path = "") => fetch(base + path, { headers: { cookie } });
     function post(path: string, body: object, source = origin) {
@@ -62,9 +77,20 @@ async function fixture(t: TestContext) {
         body: JSON.stringify(body),
       });
     }
-    return { id, login, token, get, post };
+    return { id, userId: identity.id, login, token, get, post };
   }
-  return { base, user, workspaceIds };
+  async function project(template?: "node") {
+    const owner = await user();
+    const created = await owner.post("", { name: "Files", template });
+    assert.equal(created.status, 201);
+    const { workspace } = (await created.json()) as { workspace: Workspace };
+    workspaceIds.push(workspace.id);
+    const path = "/" + workspace.id;
+    const detail = async () =>
+      (await (await owner.get(path)).json()) as WorkspaceDetail;
+    return { owner, workspace, path, detail };
+  }
+  return { base, user, workspaceIds, project };
 }
 
 test("members can create and open root files according to their current role", async (t) => {
@@ -86,7 +112,9 @@ test("members can create and open root files according to their current role", a
   const path = "/" + workspace.id;
   const overview = (await (await owner.get(path)).json()) as WorkspaceDetail;
   assert.deepEqual(overview.workspace, workspace);
-  assert.deepEqual(overview.members, [{ login: owner.login, role: "owner" }]);
+  assert.deepEqual(overview.members, [
+    { id: owner.userId, login: owner.login, role: "owner" },
+  ]);
   assert.equal(overview.files.length, 1);
   assert.equal(overview.files[0].name, "README.md");
   assert.equal(
@@ -111,9 +139,13 @@ test("members can create and open root files according to their current role", a
   assert.equal((await grant(owner.login, "viewer")).status, 409);
   const member = await grant(collaborator.login.toUpperCase(), "editor");
   assert.equal(member.status, 200);
-  assert.deepEqual(await member.json(), {
-    member: { login: collaborator.login, role: "editor" },
+  const memberResponse = await member.json();
+  assert.deepEqual(memberResponse.member, {
+    id: collaborator.userId,
+    login: collaborator.login,
+    role: "editor",
   });
+  assert.notEqual(memberResponse.member.id, overview.members[0].id);
   assert.deepEqual(await (await collaborator.get()).json(), {
     workspaces: [{ ...workspace, role: "editor" }],
   });
@@ -197,7 +229,9 @@ test("existing memberships and journal documents keep their IDs and tombstones",
     name: workspaceId,
     role: "owner",
   });
-  assert.deepEqual(detail.files, [{ id: first.fileId, name: first.fileId }]);
+  assert.deepEqual(detail.files, [
+    { id: first.fileId, name: first.fileId, pathVersion: "0", revision: "0" },
+  ]);
   assert.equal(
     (await owner.post(path + "/files", { name: first.fileId })).status,
     409,
@@ -206,4 +240,183 @@ test("existing memberships and journal documents keep their IDs and tombstones",
     (await owner.post(path + "/files", { name: deleted.fileId })).status,
     201,
   );
+});
+
+test("relative paths reject ambiguous segments and enforce UTF-8 byte limits", () => {
+  const maxPart = "文".repeat(85);
+  for (const path of [
+    "README.md",
+    ".github/actions/ci.yml",
+    "src/文件 名.ts",
+    maxPart + "/" + maxPart.slice(1) + "/abc",
+  ])
+    assert.ok(filePathSchema.safeParse(path).success, path);
+  for (const path of [
+    "src/../file",
+    "src/./file",
+    "/root",
+    "dir/",
+    "src//file",
+    "a\\b",
+    "C:/file",
+    "src/ file",
+    "src /file",
+    "\nfile",
+    "f\u007file",
+    "src/\ud800",
+    maxPart + "a",
+    maxPart + "/" + maxPart.slice(1) + "/abcd",
+  ])
+    assert.equal(filePathSchema.safeParse(path).success, false, path);
+});
+
+test("file and directory conflicts are serialized across create and move", async (t) => {
+  const { owner, path, detail } = await (await fixture(t)).project();
+  const create = (name: string, resource = path) =>
+    owner.post(resource + "/files", { name });
+  const responses = await Promise.all([
+    create("lib"),
+    create("lib/index.js", path.toUpperCase()),
+  ]);
+  assert.deepEqual(responses.map((r) => r.status).sort(), [201, 409]);
+  assert.equal((await create("src/ui/a.ts")).status, 201);
+  for (const name of ["src", "src/ui", "src/ui/a.ts", "src/ui/a.ts/index"]) {
+    assert.equal((await create(name)).status, 409);
+  }
+  assert.equal((await create("src/ui/a.tsx")).status, 201);
+  const readme = (await detail()).files.find(
+    (file) => file.name === "README.md",
+  )!;
+  const move = (name: string) =>
+    owner.post(path + "/files/" + readme.id + "/move", {
+      name,
+      pathVersion: readme.pathVersion,
+    });
+  assert.equal((await move("src/ui")).status, 409);
+  assert.equal((await move("src/ui/a.ts")).status, 409);
+  assert.equal((await move("src/./b.ts")).status, 400);
+  const competing = await Promise.all([move("app"), create("app/main.ts")]);
+  assert.deepEqual(
+    competing.map((r) => r.status),
+    competing[0].status === 200 ? [200, 409] : [409, 201],
+  );
+});
+
+test("moves keep the document, reject stale paths and never resurrect a tombstone", async (t) => {
+  const { owner, workspace, path, detail } = await (await fixture(t)).project();
+  const original = (await detail()).files[0];
+  const route = path + "/files/" + original.id;
+  const key = { workspaceId: workspace.id, fileId: original.id };
+  const doc = new Y.Doc();
+  t.after(() => doc.destroy());
+  doc.getText("content").insert(0, "keep");
+  const bytes = Y.encodeStateAsUpdate(doc);
+  const updateId = randomUUID();
+  const move = (name: string, pathVersion: string) =>
+    owner.post(route + "/move", { name, pathVersion });
+  const remove = (file: WorkspaceFile) =>
+    owner.post(route + "/delete", {
+      revision: file.revision,
+      pathVersion: file.pathVersion,
+    });
+  const [moved] = await Promise.all([
+    move("src/docs/guide.md", "0"),
+    journal.append(key, updateId, bytes),
+  ]);
+  assert.equal(moved.status, 200);
+  const first = (await detail()).files[0];
+  assert.deepEqual(first, {
+    ...original,
+    name: "src/docs/guide.md",
+    pathVersion: "1",
+    revision: "1",
+  });
+  const recovered = await journal.recover(key);
+  const copy = new Y.Doc();
+  Y.applyUpdate(copy, recovered.update);
+  assert.equal(copy.getText("content").toString(), "keep");
+  copy.destroy();
+  assert.equal((await journal.append(key, updateId, bytes)).duplicate, true);
+  assert.equal((await move(original.name, "1")).status, 200);
+  assert.equal((await move("late.md", "0")).status, 409);
+  assert.equal((await remove({ ...original, revision: "1" })).status, 409);
+  assert.equal((await remove({ ...original, pathVersion: "2" })).status, 409);
+  assert.equal((await owner.post(route + "/delete", {})).status, 400);
+  assert.equal((await remove((await detail()).files[0])).status, 200);
+  assert.deepEqual((await detail()).files, []);
+  assert.equal((await move("late.md", "2")).status, 404);
+  await assert.rejects(journal.append(key, randomUUID(), bytes), {
+    code: "document_deleted",
+  });
+  await assert.rejects(journal.recover(key), { code: "document_deleted" });
+  const replacement = await owner.post(path + "/files", {
+    name: original.name,
+  });
+  assert.equal(replacement.status, 201);
+  const next = (await detail()).files[0];
+  assert.notEqual(next.id, original.id);
+  assert.equal(next.revision, "0");
+});
+
+test("only owners remove other members, and revoked members lose all file actions", async (t) => {
+  const f = await fixture(t);
+  const { owner, path, detail } = await f.project();
+  const collaborator = await f.user();
+  const grant = (role: string) =>
+    owner.post(path + "/members", { login: collaborator.login, role });
+  assert.equal((await grant("viewer")).status, 200);
+  const {
+    members,
+    files: [file],
+  } = await detail();
+  const route = path + "/files/" + file.id;
+  const ownerId = members.find((m) => m.role === "owner")!.id;
+  const userId = members.find((m) => m.role === "viewer")!.id;
+  const remove = path + "/members/" + userId + "/remove";
+  assert.equal(
+    (await owner.post(path + "/members/" + ownerId + "/remove", {})).status,
+    404,
+  );
+  assert.equal((await collaborator.post(remove, {})).status, 403);
+  const move = () =>
+    collaborator.post(route + "/move", {
+      name: "src/renamed.md",
+      pathVersion: file.pathVersion,
+    });
+  assert.equal((await move()).status, 403);
+  assert.equal((await collaborator.post(route + "/delete", file)).status, 403);
+  assert.equal((await grant("editor")).status, 200);
+  assert.equal((await collaborator.post(remove, {})).status, 403);
+  assert.equal((await move()).status, 200);
+  assert.equal(
+    (await owner.post(remove, {}, "https://other.example")).status,
+    403,
+  );
+  assert.equal((await owner.post(remove, {})).status, 200);
+  assert.equal((await collaborator.get(path)).status, 404);
+  assert.equal((await move()).status, 404);
+  assert.equal((await owner.post(remove, {})).status, 404);
+  assert.equal((await detail()).members.length, 1);
+});
+
+test("the optional Node template seeds editable Yjs documents once", async (t) => {
+  const { workspace, detail } = await (await fixture(t)).project("node");
+  const { files } = await detail();
+  assert.deepEqual(files.map((f) => f.name).sort(), [
+    "README.md",
+    "server.mjs",
+  ]);
+  for (const file of files) {
+    const snapshot = await journal.recover({
+      workspaceId: workspace.id,
+      fileId: file.id,
+    });
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, snapshot.update);
+    assert.match(
+      doc.getText("content").toString(),
+      file.name === "README.md" ? /server\.mjs/ : /createServer/,
+    );
+    doc.destroy();
+  }
 });

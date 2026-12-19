@@ -7,6 +7,7 @@ import {
   restoreWorkspace,
   useSession,
 } from "./account";
+import { Login } from "./login";
 import { Brand } from "./brand";
 import { ServiceStatus } from "./status";
 import { Welcome } from "./welcome";
@@ -22,6 +23,7 @@ function App() {
   const path = location.pathname.replace(/\/$/, "") || "/";
   const dashboard = path === "/" || path === "/workspaces";
   const status = path === "/status";
+  const login = path === "/login";
   // Keep the guide open on retries, but don't flash it when opening a file.
   const welcome =
     path === "/welcome" ||
@@ -34,7 +36,9 @@ function App() {
   }, [session.kind]);
 
   useEffect(() => {
-    if (welcome) {
+    if (login) {
+      document.title = "登录 · WeForge";
+    } else if (welcome) {
       document.title = workspace
         ? "加入共享工作区 · WeForge"
         : "WeForge · 实时协作开发平台";
@@ -45,7 +49,7 @@ function App() {
         ? "我的工作区 · WeForge"
         : "页面不存在 · WeForge";
     }
-  }, [welcome, dashboard, status, workspace?.[1]]);
+  }, [welcome, dashboard, status, login, workspace?.[1]]);
 
   useEffect(() => {
     // A page restored after a logout in this tab must check its session again.
@@ -55,6 +59,8 @@ function App() {
     window.addEventListener("pageshow", onShow);
     return () => window.removeEventListener("pageshow", onShow);
   }, []);
+
+  if (login) return <Login session={session} retry={retry} />;
 
   if (welcome) {
     return (
@@ -90,13 +96,16 @@ function App() {
             dirty={dirty}
             onLogout={() => {
               setDirty(false);
-              setSession({ kind: "signedOut" });
+              setSession({
+                kind: "signedOut",
+                demo: "demo" in session && session.demo,
+              });
             }}
           />
         </div>
       </header>
       {status ? (
-        <ServiceStatus />
+        <ServiceStatus demo={"demo" in session && !!session.demo} />
       ) : !workspace && !dashboard ? (
         <main className="shell">
           <h1>页面不存在</h1>

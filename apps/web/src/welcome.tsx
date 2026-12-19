@@ -7,6 +7,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  UserRound,
   X,
 } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
@@ -68,7 +69,7 @@ const questions = [
   },
 ];
 
-function WelcomeHeader() {
+function WelcomeHeader({ session }: { session: Session }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <header
@@ -113,6 +114,13 @@ function WelcomeHeader() {
           GitHub
           <ArrowUpRight size={14} aria-hidden="true" />
         </a>
+        <a
+          className="welcome-signin"
+          href={session.kind === "signedIn" ? "/workspaces" : "/login"}
+          onClick={rememberWorkspace}
+        >
+          {session.kind === "signedIn" ? "我的工作区" : "登录"}
+        </a>
       </nav>
     </header>
   );
@@ -138,11 +146,15 @@ function LoginAction({
     return (
       <a
         className="welcome-action"
-        href={githubLoginPath}
+        href={session.demo ? "/login" : githubLoginPath}
         onClick={rememberWorkspace}
       >
-        <Github size={19} aria-hidden="true" />
-        使用 GitHub 登录
+        {session.demo ? (
+          <UserRound size={19} aria-hidden="true" />
+        ) : (
+          <Github size={19} aria-hidden="true" />
+        )}
+        {session.demo ? "登录本地体验" : "使用 GitHub 登录"}
       </a>
     );
   }
@@ -166,7 +178,9 @@ function LoginAction({
           <p>
             在本地运行 WeForge 时，还需要
             <a
-              href={repository + "#启用-github-登录可选"}
+              href={
+                repository + "/blob/main/docs/getting-started.md#github-登录"
+              }
               target="_blank"
               rel="noreferrer"
             >
@@ -204,13 +218,32 @@ function LoginAction({
   );
 }
 
-function GettingStarted() {
+function GettingStarted({ demo }: { demo: boolean }) {
+  const instructions = demo
+    ? [
+        {
+          icon: key,
+          title: "选择一个体验账号",
+          body: "用 Mia 担任所有者，另开隐私窗口，以 Leo 的身份一起编辑。",
+        },
+        {
+          icon: folder,
+          title: "打开同一个文件",
+          body: "进入「一起写代码」，分别打开 server.mjs。在一边改问候语，另一边就能看到。",
+        },
+        {
+          icon: screens,
+          title: "换个角色试试",
+          body: "以 Sam 的身份打开同一个文件。只读成员可以查看内容和光标，不能改动代码。",
+        },
+      ]
+    : steps;
   return (
     <div className="welcome-width guide">
       <section id="start" aria-labelledby="start-heading">
         <h2 id="start-heading">开始第一次协作</h2>
         <ol className="welcome-steps">
-          {steps.map(({ icon, title, body }) => (
+          {instructions.map(({ icon, title, body }) => (
             <li key={title}>
               <img src={icon} width="64" height="56" alt="" />
               <h3>{title}</h3>
@@ -249,7 +282,7 @@ export function Welcome({
   loginMessage?: string;
 }) {
   const [sample, setSample] = useState<Sample>("main.ts");
-  const [showDemo, setShowDemo] = useState(false);
+  const [showDemo, setShowDemo] = useState(location.hash === "#demo");
   const openDemo = () => setShowDemo(true);
   const tryDemo = (
     <button className="welcome-action" onClick={openDemo}>
@@ -269,7 +302,7 @@ export function Welcome({
           height="48"
         />
       </div>
-      <WelcomeHeader />
+      <WelcomeHeader session={session} />
       <main>
         <div className="welcome-intro">
           {invited ? (
@@ -285,21 +318,24 @@ export function Welcome({
             <p role="alert">{loginMessage}</p>
           ) : invited ? (
             <p>
-              使用获邀的 GitHub 账号登录，<span>回到队友分享的工作区。</span>
+              {"demo" in session && session.demo
+                ? "选择体验账号，"
+                : "使用获邀的 GitHub 账号登录，"}
+              <span>回到队友分享的工作区。</span>
             </p>
           ) : (
             <p>
               和队友实时编辑同一份代码，<span>断线重连后自动合并改动。</span>
             </p>
           )}
-          <div className="welcome-actions">
+          <div className="welcome-actions" id="demo">
             {demoFirst && tryDemo}
             <LoginAction session={session} retry={retry} />
             {!demoFirst && tryDemo}
           </div>
         </div>
         <CodePreview sample={sample} onSelect={setSample} onOpen={openDemo} />
-        <GettingStarted />
+        <GettingStarted demo={"demo" in session && !!session.demo} />
       </main>
       <footer className="welcome-width welcome-footer">
         <Brand />
@@ -314,7 +350,15 @@ export function Welcome({
         <Dialog
           title="双人编辑体验"
           className="playground"
-          onClose={() => setShowDemo(false)}
+          onClose={() => {
+            setShowDemo(false);
+            if (location.hash === "#demo")
+              history.replaceState(
+                null,
+                "",
+                location.pathname + location.search,
+              );
+          }}
         >
           <Suspense fallback={<p role="status">正在加载编辑器…</p>}>
             <Playground sample={sample} />

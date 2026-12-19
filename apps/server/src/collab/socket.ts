@@ -4,7 +4,8 @@ import type { Duplex } from "node:stream";
 import type { Pool, PoolClient } from "pg";
 import { WebSocket, WebSocketServer } from "ws";
 import {
-  clientUpdateSchema,
+  clientMessageSchema,
+  type Presence,
   type CollaborationErrorCode,
   type CollaborationEvent,
 } from "@weforge/protocol/collab";
@@ -14,6 +15,8 @@ import {
   maxUpdateBytes,
   type DocumentKey,
 } from "./journal.ts";
+
+import { sessionIdentity, sessionToken } from "../auth/store.ts";
 
 type Role = "viewer" | "editor" | "owner";
 export type CollaborationAuthorizer = (
@@ -35,6 +38,8 @@ interface Peer {
   socket: WebSocket;
   request: IncomingMessage;
   ready: boolean;
+  presence?: Presence;
+  alive: boolean;
 }
 
 interface Room {
@@ -106,7 +111,8 @@ export function attachCollaboration(
   server: Server,
   pool: Pool,
   authorize: CollaborationAuthorizer = () => null,
-): () => void {
+  skipUpgrade?: (request: IncomingMessage) => boolean,
+) {
   const journal = new CollaborationJournal(pool);
   const wss = new WebSocketServer({
     noServer: true,
@@ -116,6 +122,8 @@ export function attachCollaboration(
   const rooms = new Map<string, Room>();
   const upgrading = new Set<Duplex>();
   let stopping = false;
+  // Yjs local client ids are uint32. Use a disjoint range for ephemeral peers.
+  let lastPeerId = 2 ** 32;
 
   async function authorized(peer: Peer, key: DocumentKey) {
     if (peer.socket.readyState !== WebSocket.OPEN) return null;
@@ -140,7 +148,10 @@ export function attachCollaboration(
       queuedBytes: 0,
     };
     rooms.set(roomId, room);
-    const peer: Peer = { socket, request, ready: false };
+    const peer: Peer = { socket, request, ready: false, alive: true };
+    socket.on("pong", () => {
+      peer.alive = true;
+    });
     room.peers.add(peer);
 
     function prune() {
@@ -187,6 +198,16 @@ export function attachCollaboration(
     socket.on("error", () => socket.terminate());
     socket.on("close", () => {
       room.peers.delete(peer);
+      if (peer.presence) {
+        for (const other of room.peers)
+          if (other.presence)
+            send(other.socket, {
+              version: 1,
+              type: "leave",
+              fileId: key.fileId,
+              peerId: peer.presence.peerId,
+            });
+      }
       prune();
     });
     enqueue(0, async () => {
@@ -202,6 +223,40 @@ export function attachCollaboration(
       peer.ready = true;
     });
 
+    let nextCursor = 0;
+    async function publishPresence(selection: Presence["selection"]) {
+      if (!peer.ready || !(await authorized(peer, key))) return;
+      if (!peer.presence) {
+        const user = await sessionIdentity(
+          pool,
+          sessionToken(request.headers.cookie),
+        );
+        if (!user || socket.readyState !== WebSocket.OPEN) return;
+        peer.presence = {
+          version: 1,
+          type: "presence",
+          fileId: key.fileId,
+          peerId: ++lastPeerId,
+          login: user.login,
+          selection,
+        };
+        for (const other of room.peers)
+          if (other !== peer && other.presence) send(socket, other.presence);
+      } else peer.presence.selection = selection;
+      const event = peer.presence;
+      await Promise.all(
+        [...room.peers].map(async (other) => {
+          if (
+            other !== peer &&
+            other.presence &&
+            (await authorized(other, key)) &&
+            room.peers.has(peer)
+          )
+            send(other.socket, event);
+        }),
+      );
+    }
+
     socket.on("message", (data, isBinary) => {
       if (isBinary || !Buffer.isBuffer(data)) {
         socket.close(1003, "Expected JSON text");
@@ -209,7 +264,7 @@ export function attachCollaboration(
       }
       let parsed;
       try {
-        parsed = clientUpdateSchema.safeParse(
+        parsed = clientMessageSchema.safeParse(
           JSON.parse(data.toString("utf8")),
         );
       } catch {
@@ -218,6 +273,13 @@ export function attachCollaboration(
       }
       if (!parsed.success) {
         sendError(socket, "INVALID_STATE");
+        return;
+      }
+      if (parsed.data.type === "presence") {
+        if (data.length > 1024 || Date.now() < nextCursor) return;
+        nextCursor = Date.now() + 60;
+        const { selection } = parsed.data;
+        enqueue(data.byteLength, () => publishPresence(selection));
         return;
       }
       const { updateId, update } = parsed.data;
@@ -264,6 +326,7 @@ export function attachCollaboration(
     socket: Duplex,
     head: Buffer,
   ) {
+    if (skipUpgrade?.(request)) return;
     socket.on("error", () => socket.destroy());
     const route = path.exec(request.url ?? "");
     if (!route) return reject(socket, 404);
@@ -298,6 +361,13 @@ export function attachCollaboration(
       await Promise.all(
         [...rooms].map(async ([id, room]) => {
           const [workspaceId, fileId] = id.split("/");
+          for (const peer of room.peers) {
+            if (!peer.alive) peer.socket.terminate();
+            else if (peer.socket.readyState === WebSocket.OPEN) {
+              peer.alive = false;
+              peer.socket.ping();
+            }
+          }
           await Promise.all(
             [...room.peers].map((peer) =>
               authorized(peer, { workspaceId, fileId }),
@@ -311,12 +381,20 @@ export function attachCollaboration(
   }, 30_000);
   interval.unref();
 
-  return () => {
+  function close() {
     stopping = true;
     clearInterval(interval);
     server.off("upgrade", upgrade);
     for (const socket of upgrading) socket.destroy();
     for (const socket of wss.clients) socket.terminate();
     wss.close();
-  };
+  }
+  return Object.assign(close, {
+    refresh(key: DocumentKey) {
+      const room = rooms.get(key.workspaceId + "/" + key.fileId);
+      if (room)
+        for (const peer of room.peers)
+          peer.socket.close(1012, "Refresh document state");
+    },
+  });
 }

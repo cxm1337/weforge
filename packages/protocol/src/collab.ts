@@ -17,6 +17,34 @@ export const clientUpdateSchema = z.object({
   update,
 });
 
+// Yjs relative positions on the single shared text. Never accept peer IDs,
+// display names, HTML, or arbitrary awareness fields from the browser.
+const position = z.object({
+  type: z.null(),
+  tname: z.literal("content"),
+  item: z
+    .object({ client: z.int().nonnegative(), clock: z.int().nonnegative() })
+    .nullable(),
+  assoc: z.literal(0),
+});
+export const clientPresenceSchema = z
+  .object({
+    version,
+    type: z.literal("presence"),
+    selection: z.object({ anchor: position, head: position }).nullable(),
+  })
+  .strict();
+const peerId = z.int().positive();
+export const presenceSchema = clientPresenceSchema.extend({
+  fileId,
+  peerId,
+  login: z.string().min(1).max(255),
+});
+export type Presence = z.infer<typeof presenceSchema>;
+export const clientMessageSchema = z.discriminatedUnion("type", [
+  clientUpdateSchema,
+  clientPresenceSchema,
+]);
 const delivery = { version, fileId, revision };
 const errorCode = z.enum([
   "FORBIDDEN",
@@ -28,6 +56,8 @@ const errorCode = z.enum([
 ]);
 
 export const collaborationEventSchema = z.discriminatedUnion("type", [
+  presenceSchema,
+  z.object({ version, type: z.literal("leave"), fileId, peerId }),
   z.object({ ...delivery, type: z.literal("snapshot"), update }),
   z.object({ ...delivery, type: z.literal("durabilityAck"), updateId }),
   z.object({ ...delivery, type: z.literal("update"), updateId, update }),

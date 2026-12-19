@@ -99,6 +99,17 @@
   border-left: 1px solid #224c4b38;
   padding-left: clamp(18px, 2.5vw, 35px);
 }
+.welcome-header nav .welcome-signin {
+  padding: 8px 18px;
+  border: 1px solid #156a50;
+  border-radius: 8px;
+  color: #07583f;
+  justify-content: center;
+}
+.welcome-header nav .welcome-signin:hover {
+  background: #07583f;
+  color: white;
+}
 .welcome-intro {
   min-height: var(--intro-height);
   text-align: center;
@@ -334,6 +345,10 @@
   .welcome-header nav a {
     padding: 14px;
     border-left: 0;
+  }
+  .welcome-header nav .welcome-signin {
+    padding: 12px;
+    margin: 4px;
   }
   .welcome-intro {
     padding-top: 29px;

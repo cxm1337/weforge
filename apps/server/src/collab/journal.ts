@@ -42,8 +42,11 @@ export class JournalError extends Error {
 }
 
 export async function migrateJournal(pool: Pool): Promise<void> {
-  const sql = await readFile(new URL("./schema.sql", import.meta.url), "utf8");
-  await pool.query(sql);
+  const scripts = ["schema.sql", "file-tree.sql"];
+  const sql = await Promise.all(
+    scripts.map((name) => readFile(new URL(name, import.meta.url), "utf8")),
+  );
+  await pool.query(sql.join("\n"));
 }
 
 export const maxUpdateBytes = 1024 * 1024;

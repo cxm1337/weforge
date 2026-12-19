@@ -1,0 +1,180 @@
+.login-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: #c4edfb url("./art/valley.png") center bottom / cover no-repeat;
+  image-rendering: pixelated;
+  color: #112f2c;
+}
+.login-page header {
+  display: flex;
+  width: min(86%, 1200px);
+  margin-inline: auto;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 76px;
+}
+.login-page a:not(.button) {
+  color: inherit;
+  text-decoration: none;
+}
+.login-page a:not(.brand),
+.login-panel button,
+.login-guide {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.login-page :is(a, button):focus-visible {
+  outline: 3px solid #057550;
+  outline-offset: 4px;
+}
+.login-page a:not(.button):hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.login-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+  margin: auto 0;
+  padding: clamp(18px, 5vh, 65px) 18px max(66px, 12vh);
+}
+.login-balloon {
+  position: absolute;
+  right: 14%;
+  top: 10%;
+  width: clamp(50px, 5vw, 86px);
+  height: auto;
+}
+.login-panel {
+  background: #fffefa;
+  border: 1px solid #b6d2c9;
+  box-shadow:
+    0 6px 0 #063b2920,
+    0 18px 58px #1e433220;
+  width: min(100%, 416px);
+  border-radius: 18px;
+  padding: 30px 34px 32px;
+  text-align: center;
+}
+.login-key {
+  display: block;
+  margin: 0 auto 15px;
+}
+.login-panel h1 {
+  font-size: 28px;
+  letter-spacing: -0.04em;
+  margin: 0 0 12px;
+}
+.login-panel p {
+  margin: 0;
+  text-wrap: pretty;
+  color: #526861;
+  font-size: 15px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.login-panel .login-button {
+  width: 100%;
+  margin-top: 24px;
+  border-radius: 9px;
+  font-size: 16px;
+  min-height: 48px;
+  box-shadow: 0 2px 0 #084630;
+  justify-content: center;
+}
+.login-panel p.login-note {
+  font-size: 13px;
+  margin-top: 20px;
+  line-height: 1.65;
+}
+.login-support {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  color: #0c674b;
+}
+.demo-accounts {
+  display: grid;
+  gap: 9px;
+  margin-top: 20px;
+}
+.demo-accounts button,
+.copy-demo {
+  width: 100%;
+  padding: 10px 14px;
+  border: 1px solid #ceded5;
+  background: white;
+  color: #1b352d;
+  border-radius: 9px;
+  cursor: pointer;
+  font: inherit;
+}
+.login-panel .demo-accounts button {
+  gap: 12px;
+}
+.demo-accounts img {
+  border-radius: 50%;
+  object-fit: contain;
+}
+.demo-accounts span {
+  margin-left: auto;
+  color: #556b62;
+  font-size: 13px;
+  font-weight: 500;
+}
+.demo-accounts form:first-child button {
+  background: #e5f6eb;
+  border-color: #95cbb0;
+}
+.demo-accounts button:hover,
+.demo-accounts form:first-child button:hover,
+.copy-demo:hover {
+  background: #d6f3e5;
+  border-color: #057550;
+}
+.login-alternative {
+  text-align: left;
+  border-top: 1px solid #dae1de;
+  margin-top: 22px;
+  padding-top: 18px;
+  font-size: 14px;
+}
+.login-alternative p {
+  font-size: 13px;
+  margin: 6px 0 10px;
+}
+.copy-demo code {
+  margin-right: auto;
+}
+.login-guide {
+  margin-top: 22px;
+  border-radius: 8px;
+  background: #fffc;
+  padding: 10px 14px;
+}
+@media (max-width: 760px) {
+  .login-page header {
+    min-height: 66px;
+    width: calc(100% - 38px);
+  }
+  .login-balloon {
+    display: none;
+  }
+  .login-panel {
+    padding: 24px clamp(18px, 6vw, 32px);
+  }
+  .login-stage {
+    padding-bottom: 72px;
+  }
+  .login-page {
+    background-size: auto 100%;
+  }
+}

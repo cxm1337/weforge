@@ -1,0 +1,30 @@
+# 用三个浏览器身份验收协作编辑
+
+在仓库根目录使用 Node.js 24 和 npm 11。测试使用生产构建、独立的本地体验服务和临时 PostgreSQL，不需要配置 GitHub OAuth 或启动 Docker。请使用可运行 PostgreSQL 的普通用户。
+
+## 运行
+
+已经安装 Microsoft Edge 的 Windows 电脑可以直接运行以下命令。
+
+```sh
+npm ci
+npm run build
+npm run test:demo
+```
+
+Linux CI 在 `npm ci` 后先运行 `npx playwright-core install --with-deps chromium`。其他没有浏览器的环境可以运行 `npx playwright-core install chromium`。脚本优先使用 Playwright 的 Chromium，Windows 上未安装它时会使用本机 Edge。
+
+修改前端后重新执行 `npm run build`。测试从 `apps/web/dist` 加载页面，自行启动 [demo.mjs](../scripts/demo.mjs)，等待该子进程报告就绪。默认使用 `http://127.0.0.1:5196`，无需另开体验服务。端口占用时，可在运行测试前把环境变量 `DEMO_PORT` 设为空闲端口。
+
+## 验收过程
+
+[浏览器测试](../scripts/demo-browser.test.mjs) 为 Mia、Leo 和 Sam 分别创建独立的浏览器上下文。三人使用本地身份登录，连接同一工作区。
+
+1. Sam 在 375 像素宽的页面刷新服务状态，检查本地时间更新且页面没有横向溢出。体验服务未启动 Runner，状态页会显示部分依赖不可用。
+2. Mia 在「一起写代码」中创建 `src/shared.txt`，Leo 和 Sam 打开同一文件链接。Mia、Leo 互相看到在线状态，Leo 能看见 Mia 的光标。
+3. Mia 输入 `Mia`，Leo 追加 `Leo`。Mia 撤销后，三人都应看到 `Leo`。Sam 只能阅读，服务端也会拒绝其创建文件的请求。
+4. Leo 断网后追加 `local`，页面显示未保存。Mia 在同一位置追加 `cloud`，筛选文件并将其移动到 `docs/joint.txt`。文件链接和 Mia 的编辑器实例保持不变。
+5. Leo 联网并收到保存确认后，三人的文字应完全一致。两段并发输入的顺序由 Yjs 决定，任一段都不能丢失或重复。Leo 刷新后仍能看到相同内容与新路径。
+6. Mia 移除 Sam，再追加一段文字。Leo 能收到更新，Sam 的旧连接被阻止，刷新后也不能进入工作区。Leo 退出后须重新登录，Mia 仍可查看文件。
+
+测试通过时 Node 输出 `pass 1`。结束时脚本关闭浏览器，通知独立体验进程清理临时数据库并等待它退出。本次验收覆盖浏览器刷新和重连，无法替代服务重启恢复测试或真实 GitHub 登录、终端和端口预览测试。
