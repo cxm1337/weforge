@@ -1,10 +1,12 @@
 # WeForge
 
-在浏览器里和队友写同一份代码。你能看到对方的光标，撤销自己的修改，断线重连后接着写。
+在浏览器里和队友一起写代码。看见彼此的光标，撤销自己的修改，断线后接着写。保存后，可以在工作区终端运行 Node.js 项目，打开网页看效果。
 
-[本地体验](#本地启动) · [GitHub 登录](docs/getting-started.md#github-登录) · [开发指南](docs/getting-started.md) · [参与贡献](CONTRIBUTING.md)
+[下载双人编辑体验](https://github.com/weteam-dev/weforge/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) · [本地启动](#本地启动) · [GitHub 登录](docs/getting-started.md#github-登录) · [运行项目](docs/getting-started.md#运行项目)
 
-![WeForge 首页，Mia 和 Leo 正在一起编辑 TypeScript](docs/images/welcome.png)
+[![WeForge 首页，Mia 和 Leo 正在一起编辑 TypeScript](docs/images/welcome.png)](docs/getting-started.md)
+
+想先试一下？登录 GitHub，打开上方下载链接，进入最新一次成功构建。在 **Artifacts** 下载 **WeForge**，解压后双击 `WeForge.html`。两边的编辑器都在同一页里，断网也能用。
 
 ## 本地启动
 
@@ -15,8 +17,8 @@ npm ci
 npm run demo
 ```
 
-打开 [体验登录页](http://127.0.0.1:5188/login)，选 **Mia**。再用隐私窗口登录 **Leo**，一起打开「一起写代码」里的 `server.mjs`。改一行问候语，看它在另一个窗口出现。想试试只读权限，可以换成 **Sam**。
+打开[体验登录页](http://127.0.0.1:5188/login)，选 **Mia**。再用隐私窗口登录 **Leo**，一起打开「一起写代码」里的 `server.mjs`。改一句问候语，看看另一个窗口。切换为 **Sam** 可以试试只读权限。
 
-体验版使用临时数据库，按 Ctrl+C 退出后清空。要保存项目、邀请团队成员，请[配置本地服务](docs/getting-started.md)，然后[用 GitHub 登录](http://127.0.0.1:5173/login)。
+体验数据随服务关闭而清空。想保留代码，先点「下载项目」。团队使用请[配置服务](docs/getting-started.md#本地启动)，再[用 GitHub 登录](http://127.0.0.1:5173/login)。
 
-[架构](docs/architecture.md) · [开发进度](docs/roadmap.md) · [浏览器验收](docs/demo-test.md)
+[架构](docs/architecture.md) · [开发进度](docs/roadmap.md) · [参与贡献](CONTRIBUTING.md)

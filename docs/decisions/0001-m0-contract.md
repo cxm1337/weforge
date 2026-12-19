@@ -1,6 +1,6 @@
 # 0001 · M0 服务与协议基线
 
-状态：开发基线。健康探针随骨架实现，其余契约用于 M1/M2 设计与评审。
+这份基线概述当前单机协议。具体的[文档恢复](0002-collaboration-storage.md)、[运行命令](0005-runner.md)和[编辑同步](0006-runtime-sync.md)另有完整说明。
 
 ## 服务入口
 
@@ -9,9 +9,9 @@ API 和 Runner 都绑定本机回环地址。Vite 同源代理 `/api`，浏览�
 | 服务 | 存活检查 | 就绪检查 |
 | --- | --- | --- |
 | API | `GET /api/healthz` 返回 200 与 `{"status":"ok"}` | `GET /api/readyz` 并发检查 PostgreSQL 的 `SELECT 1` 和 Runner 的就绪接口。两者通过时返回 200，否则返回 503。响应包含 `status` 和 `checks.database`、`checks.runner` |
-| Runner | `GET /healthz` 返回 200 与 `{"status":"ok"}` | `GET /readyz` 在当前骨架中返回 200 与 `{"status":"ready"}`。接入 Docker 后加入依赖检查 |
+| Runner | `GET /healthz` 返回 200 与 `{"status":"ok"}` | `GET /readyz` 未启用运行时返回 200 与 `{"status":"ready"}`。设置 `RUNNER_TOKEN` 后还须确认 Docker 和 Node 镜像可用 |
 
-健康探针不包含请求正文或凭据，不缓存响应。Web、API 和跨语言冒烟测试均使用 `packages/protocol` 中的响应验证。Go 只依赖标准库，现阶段通过同一验证器检查响应。业务协议从 v1 开始，HTTP 路径使用 `/api/v1`，WebSocket 消息携带 `version: 1` 与 `type`。等 Runner 加入结构化操作消息后，用一份版本化 JSON Schema 定义跨语言结构并生成类型。
+健康探针不包含请求正文或凭据，不缓存响应。Web、API 和跨语言冒烟测试均使用 `packages/protocol` 中的响应验证。业务协议从 v1 开始，HTTP 路径使用 `/api/v1`。协作 WebSocket 消息携带 `version: 1` 与 `type`。终端帧约定见[终端](0008-terminal.md)。Runner 的 Go 结构在 `services/runner/protocol.go`，TypeScript 验证器在 `packages/protocol/src/runtime.ts`，由 Linux 集成测试核对兼容性。
 
 同一版本允许添加可忽略的字段。字段含义、枚举或鉴权语义发生不兼容变化时启用新版本。业务错误对象包含 `code`、`requestId` 和可选的安全提示，基线错误码包括 `FORBIDDEN`、`NOT_FOUND`、`CONFLICT`、`INVALID_STATE`、`RESOURCE_EXHAUSTED` 和 `UNAVAILABLE`。
 
@@ -25,7 +25,7 @@ API 和 Runner 都绑定本机回环地址。Vite 同源代理 `/api`，浏览�
 | 创建或修改文件、提交协作更新、使用终端、启停 | 是 | 是 | 否 |
 | 管理成员 | 是 | 否 | 否 |
 
-所有入口按当前成员关系授权，撤权后终止相关连接。文件以服务端生成的稳定 ID 标识，重命名保留 ID。树操作按工作区元数据版本执行，通过事务检查并更新版本，活跃路径必须唯一。删除保留墓碑，晚到的文档更新不能复活文件。
+所有入口按当前成员关系授权，撤权后终止相关连接。文件以服务端生成的稳定 ID 标识，重命名保留 ID。树操作按工作区串行，通过事务检查文件路径版本和删除前的内容 revision，活跃路径必须唯一。删除保留墓碑，晚到的文档更新不能复活文件。
 
 ## 文档 revision 与持久化确认
 
@@ -35,15 +35,15 @@ API 和 Runner 都绑定本机回环地址。Vite 同源代理 `/api`，浏览�
 
 ## Runner 状态与幂等
 
-状态转换为 `stopped → starting → running → stopping → stopped`。转换失败进入 `failed`，调用方可以重新发起期望操作。API 保存目标状态、观测状态、状态版本和失败类别。只有获得当前所有权代次的 Runner 才能提交状态或接收物化命令。
+状态转换为 `stopped → starting → running → stopping → stopped`。转换失败进入 `failed`，调用方可以重新发起期望操作。Runner 保存目标状态、文件清单和最近操作。API 记录请求与结果，状态查询直接检查 Runner。单机所有权代次固定为 1。
 
-每个内部命令携带 `workspaceId`、`requestId`、`idempotencyKey`、`operationSequence` 和所有权代次。相同工作区、操作和幂等键重复提交时返回原操作结果。相同键搭配不同参数返回 `CONFLICT`。过期代次或较旧操作序号的结果不能推进状态。
+每个内部命令携带 `workspaceId`、`requestId`、`idempotencyKey`、`operationSequence` 和所有权代次。API 对最新请求的同参数重试返回原操作结果，复用旧 ID 或变更参数返回 `STALE_OPERATION`。Runner 拒绝相同序号的不同内容、过期代次或较旧操作。
 
 ## 验证示例
 
 1. 两位用户同时提交不同的 Yjs 更新，服务端分别返回不同 revision。双方合并后内容一致。
 2. 数据库事务失败时，更新返回 `UNAVAILABLE`。客户端以相同 `updateId` 重发，在收到确认前保持未保存。
 3. 启动命令超时后以同一幂等键重发。两次请求引用同一个操作，最多保留一个工作区容器。
-4. API 已把所有权从第 4 代推进到第 5 代。第 4 代的成功回报不会覆盖第 5 代的状态。
+4. 完成停止后重放先前的启动请求，工作区保持停止。
 
-骨架先验证进程存活、依赖故障和跨语言响应字段。上面的业务示例由 M1/M2 的集成测试覆盖。
+使用 `npm run test:local` 验证保存、授权和幂等操作，使用[真实容器验收](../runtime-test.md)验证完整路径。

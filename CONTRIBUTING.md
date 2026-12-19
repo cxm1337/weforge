@@ -1,6 +1,6 @@
 # 协作约定
 
-WeForge 当前处于项目启动阶段。先阅读 [README](README.md)、[架构](docs/architecture.md) 和 [路线图](docs/roadmap.md)。
+开始前请阅读 [README](README.md)、[架构](docs/architecture.md) 和 [路线图](docs/roadmap.md)。
 
 ## 开始一项工作
 
@@ -13,7 +13,7 @@ WeForge 当前处于项目启动阶段。先阅读 [README](README.md)、[架构
 
 ## 设计决策
 
-设计决策放入 `docs/decisions/`，在第一份决策落地时创建该目录。每份至少包含：问题与约束、选择、考虑过的方案、失败与恢复行为、验证方式。
+设计决策放入 `docs/decisions/`。每份说明问题与约束、选择、考虑过的方案、失败与恢复行为、验证方式。
 
 优先记录以下主题：
 
@@ -41,17 +41,21 @@ WeForge 当前处于项目启动阶段。先阅读 [README](README.md)、[架构
 - 权限逻辑分别验证 HTTP、协作 WebSocket、终端和预览。
 - 文档变更检查相对链接与描述一致性即可。
 
-按 [README](README.md#本地启动) 启动服务后，在仓库根目录运行：
+在仓库根目录运行以下检查。`npm run test:local` 会创建临时 PostgreSQL。浏览器检查的环境要求见[三人协作验收](docs/demo-test.md)。
 
 ```sh
 npm run format:check
 npm run typecheck
 npm run build
+npm run test:local
+npm run test:demo
+npm run build:playground
+npm run test:playground
 go -C services/runner vet ./...
-npm run test:health
+go -C services/runner test ./...
 ```
 
-健康检查测试默认要求 PostgreSQL 和 Runner 都可用。模拟数据库断开时设置 `EXPECT_DATABASE=0`，模拟 Runner 断开时设置 `EXPECT_RUNNER=0`，再运行 `npm run test:health`。CI 也会验证数据库断开及两个依赖同时断开的情况。
+按[开发指南](docs/getting-started.md#本地启动)启动服务后运行 `npm run test:health`。该测试默认要求 PostgreSQL 和 Runner 都可用。模拟数据库断开时设置 `EXPECT_DATABASE=0`，模拟 Runner 断开时设置 `EXPECT_RUNNER=0`，再运行 `npm run test:health`。CI 也会验证数据库断开及两个依赖同时断开的情况。
 
 测试协作服务时，将 `TEST_DATABASE_URL` 指向专用 PostgreSQL 测试库，再运行 `npm run test:collab`。测试会初始化表，创建独立工作区并自行启动和重启 API。
 

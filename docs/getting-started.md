@@ -1,5 +1,11 @@
 # 第一次使用 WeForge
 
+## 单文件网页
+
+打开[主分支构建列表](https://github.com/weteam-dev/weforge/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess)，选择最新成功的一次，在 Artifacts 下载 WeForge。GitHub 要求登录后才可下载构建产物。解压后双击 `WeForge.html` 即可体验两个编辑器、个人撤销与模拟断线。关闭示例会清空两边的输入。
+
+如果想从源码生成，在安装依赖后运行 `npm run build:playground`，打开 `dist/playground/WeForge.html`。执行 `npm run test:playground` 可用浏览器离线复核。
+
 ## 先试试编辑器
 
 安装 Node.js 24 和 npm 11，在仓库根目录执行 `npm ci`。以下两种体验都不需要 GitHub 账号。
@@ -35,4 +41,33 @@ npm run dev
 3. 在同一文件分别输入文字，试试只撤销自己的修改。看到「已保存」后刷新页面，核对内容。
 4. 保留标签页，临时断网继续修改。恢复连接后检查两边是否一致，并等到「已保存」再关闭。未收到确认的修改只保留在当前页面。
 
-想复现自动测试，可查看[三人浏览器验收](demo-test.md)和[保存与恢复](decisions/0002-collaboration-storage.md)。
+文件操作会通知其他在线编辑器刷新列表。移动文件后，原有分享链接仍然可用。工作区列表可以按名称搜索或按权限筛选。
+
+## 下载项目
+
+在工作区点击「下载项目」保存一份 ZIP。所有者、编辑者和只读成员都能导出已经写入数据库的文本文件。每次最多 1024 个文件、正文共 16 MiB。目录和文件名区分大小写。解压到 Windows 前请确认名称兼容。未确认的输入、只存在于终端的文件、编辑历史和成员信息不会放进 ZIP。体验服务关闭前先下载需要的文件。
+
+## 运行项目
+
+此功能需要在同一台受信任的 Linux 主机运行 API、Go Runner 和支持 API v1.45 的 Docker Engine。网页入口为 `http://127.0.0.1:5173`。本地体验版和单文件网页只有编辑功能。
+
+1. 先完成上方 GitHub 登录配置。执行 `docker pull node:24-alpine`，确认 Runner 账号能访问 `/var/run/docker.sock`。在 `infra/dev/.env` 设置随机的 `RUNNER_TOKEN`，启动脚本会把同一个值交给 API 和 Runner。可在本机用 `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"` 生成，切勿复制到公开日志或前端变量。设置 `RUNNER_URL=http://127.0.0.1:3002`、`PREVIEW_PORT=5189`，然后重启 `npm run dev`。
+2. 新建工作区时选择「Node.js 示例」。打开 `server.mjs`，和队友一起改一句问候语。确认编辑器显示「已保存」或初次打开时的「已同步」。
+3. 点「启动环境」和「打开终端」。在终端执行 `node server.mjs`。等终端出现「预览已就绪」后，点「打开预览」。浏览器需要支持 `*.localhost` 并允许本站打开新标签页。只读成员也能打开已经运行的预览。
+4. 收起终端可以继续编辑。再改代码时，等到已保存，点「同步文件」，用 Ctrl+C 中断旧进程，再执行 `node server.mjs`。运行目录里的单方改动会导入编辑器。两边同时修改时，确认后保留终端副本。详见[同步规则](decisions/0006-runtime-sync.md)。
+5. 完成后点「停止环境」回收该工作区的进程和网络。运行卷和已保存内容保留。先停止工作区，再用 Ctrl+C 退出本地开发服务。
+
+## 故障与恢复
+
+| 现象 | 处理 |
+| --- | --- |
+| 显示未保存或断线 | 保留标签页，在服务状态页检查 API 和 PostgreSQL。恢复后等待保存确认。撤销访问或单次修改过大时，复制未保存内容另存 |
+| 启动失败或容器退出 | 检查 Runner、镜像、Docker 和主机容量。出现内存超限时减少占用后重新启动 |
+| 预览提示失效 | 回到工作区重新打开预览。票据一次有效，预览会话 5 分钟后过期。若提示端口未监听，检查终端进程和 `0.0.0.0:3000` |
+| 两端都改过同名文件 | 先确认保留两份，核对根目录的 `external-…` 文件。若原路径和移动目标同时在终端变化，先在终端另存目标文件 |
+
+日常备份可先让成员保存并暂停编辑，完成一次文件同步后停止所有运行环境。用 PostgreSQL 的 `pg_dump` 备份开发数据库，同时保存 Runner 数据目录（含 `owner` 和每个工作区的清单）以及对应的 Docker 命名卷。默认数据目录是 Go 用户配置目录下的 `weforge/runner`，也可以通过 `RUNNER_DATA_DIR` 指定。数据库和备份中含有会话信息与源代码，应限制访问。ZIP 适合带走源码，无法恢复协作历史。
+
+恢复时在停机状态下还原同一时间点的数据库、Runner 目录和卷，再启动服务。检查就绪探针，重新登录，核对文档和冲突副本，重新启动项目进程。停止开发数据库可以执行 `docker compose --env-file infra/dev/.env -f infra/dev/compose.yaml stop postgres`，该命令保留数据卷。
+
+[三人浏览器验收](demo-test.md) · [真实容器验收](runtime-test.md) · [保存与恢复](decisions/0002-collaboration-storage.md)

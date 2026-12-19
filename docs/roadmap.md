@@ -1,6 +1,14 @@
 # 开发路线与验收
 
-本文按能力与依赖安排阶段，日期由实际实现进度决定。GitHub Milestones 和 Issues 是执行入口，本文保留阶段范围和验收门槛。
+## 当前进度
+
+| 阶段 | 仓库里已经可以验证的内容 | 入口 |
+| --- | --- | --- |
+| M0 | 本机启动、健康探针、依赖故障、格式与构建 | [开发环境](getting-started.md#本地启动) |
+| M1 | 组织授权、三种身份、工作区搜索、文件树、在线光标、个人撤销、离线合并、重启恢复和 ZIP 下载 | [三人协作测试](demo-test.md) |
+| M2 | 工作区启停、持久卷、终端、独立预览、冲突副本和恢复 | [Linux 实机验收](runtime-test.md) |
+
+[CI](https://github.com/weteam-dev/weforge/actions/workflows/ci.yml)在 Linux 上使用真实 PostgreSQL、Docker 和 Chrome。浏览器用临时测试身份，GitHub 回调使用模拟响应。接入自己的组织仍需完成[真实账号授权](getting-started.md#github-登录)。目前提供本机验收版本，公网部署、团队独立复测和跨主机容灾仍需单独验证。
 
 ## 总目标
 
