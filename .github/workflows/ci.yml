@@ -58,6 +58,11 @@ jobs:
         env:
           TEST_DATABASE_URL: postgresql://weforge:weforge-dev@127.0.0.1:5432/weforge
         run: npm run test:collab
+      - name: Run a Node template, preview it and recover changes after restart
+        env:
+          TEST_DATABASE_URL: postgresql://weforge:weforge-dev@127.0.0.1:5432/weforge
+          WE_FORGE_RUNNER_BIN: ${{ runner.temp }}/weforge-runner
+        run: node --test scripts/runtime-linux.test.mjs
       - name: Verify database outage
         run: |
           docker compose --env-file infra/dev/.env -f infra/dev/compose.yaml stop postgres
