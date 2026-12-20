@@ -10,7 +10,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { githubLoginPath, rememberWorkspace, type Session } from "./account";
 import { Brand } from "./brand";
 import { Dialog } from "./dialog";
@@ -328,7 +328,7 @@ export function Welcome({
   session: Session;
   invited: boolean;
   retry: () => void;
-  loginMessage?: string;
+  loginMessage?: ReactNode;
 }) {
   const [sample, setSample] = useState<Sample>("main.ts");
   const [showDemo, setShowDemo] = useState(location.hash === "#demo");

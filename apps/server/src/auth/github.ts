@@ -56,6 +56,72 @@ export function authorizationUrl(
   return url.href;
 }
 
+type Step = "exchange" | "membership" | "profile";
+
+export class GitHubLoginError extends Error {
+  readonly organizationDenied: boolean;
+
+  constructor(
+    step: Step,
+    reason:
+      | "timeout"
+      | "network"
+      | "invalid_response"
+      | "credentials"
+      | "callback"
+      | "rate_limit"
+      | "http",
+    status?: number,
+  ) {
+    // The caller logs this message. Never include provider text, URLs or credentials.
+    super(
+      `GitHub login: ${step} ${reason}${status === undefined ? "" : " " + status}`,
+    );
+    this.organizationDenied =
+      step === "membership" && reason === "http" && status === 403;
+  }
+}
+
+async function githubRequest(
+  step: Step,
+  fetchImpl: typeof fetch,
+  url: string,
+  options: RequestInit,
+) {
+  try {
+    const response = await fetchImpl(url, options);
+    if (!response.ok) {
+      await response.body?.cancel();
+      if (step === "membership" && response.status === 404) return null;
+      // GitHub also returns 403 for rate limits. Asking the org owner to
+      // grant access cannot resolve those responses.
+      if (
+        response.status === 429 ||
+        (response.status === 403 &&
+          (response.headers.get("x-ratelimit-remaining") === "0" ||
+            response.headers.has("retry-after")))
+      )
+        throw new GitHubLoginError(step, "rate_limit", response.status);
+      throw new GitHubLoginError(step, "http", response.status);
+    }
+    const data: unknown = await response.json();
+    if (!data || typeof data !== "object" || Array.isArray(data))
+      throw new GitHubLoginError(step, "invalid_response");
+    return data as Record<string, unknown>;
+  } catch (error) {
+    if (error instanceof GitHubLoginError) throw error;
+    if (
+      options.signal?.aborted ||
+      (error instanceof Error && error.name === "TimeoutError")
+    )
+      throw new GitHubLoginError(step, "timeout");
+    throw new GitHubLoginError(
+      step,
+      error instanceof SyntaxError ? "invalid_response" : "network",
+    );
+  }
+}
+
 export async function githubMember(
   config: AuthConfig,
   code: string,
@@ -66,7 +132,9 @@ export async function githubMember(
     redirect: "error",
     signal: AbortSignal.timeout(8000),
   } as const;
-  const exchange = await fetchImpl(
+  const token = await githubRequest(
+    "exchange",
+    fetchImpl,
     "https://github.com/login/oauth/access_token",
     {
       ...options,
@@ -81,14 +149,13 @@ export async function githubMember(
       }),
     },
   );
-  if (!exchange.ok) {
-    await exchange.body?.cancel();
-    throw new Error("GitHub token exchange unavailable");
-  }
-  const token = await exchange.json();
   if (token?.error === "bad_verification_code") return null;
+  if (token?.error === "incorrect_client_credentials")
+    throw new GitHubLoginError("exchange", "credentials");
+  if (token?.error === "redirect_uri_mismatch")
+    throw new GitHubLoginError("exchange", "callback");
   if (typeof token?.access_token !== "string" || !token.access_token)
-    throw new Error("GitHub did not return a token");
+    throw new GitHubLoginError("exchange", "invalid_response");
   const apiOptions = {
     ...options,
     headers: {
@@ -98,30 +165,28 @@ export async function githubMember(
       "X-GitHub-Api-Version": "2022-11-28",
     },
   };
-  const membership = await fetchImpl(
+  const membership = await githubRequest(
+    "membership",
+    fetchImpl,
     "https://api.github.com/user/memberships/orgs/" +
       encodeURIComponent(config.organization),
     apiOptions,
   );
-  if (!membership.ok) {
-    await membership.body?.cancel();
-    if (membership.status === 404) return null;
-    throw new Error("GitHub membership check unavailable");
-  }
-  if ((await membership.json())?.state !== "active") return null;
-  const profile = await fetchImpl("https://api.github.com/user", apiOptions);
-  if (!profile.ok) {
-    await profile.body?.cancel();
-    throw new Error("GitHub profile unavailable");
-  }
-  const user = await profile.json();
+  if (membership?.state !== "active") return null;
+  const user = await githubRequest(
+    "profile",
+    fetchImpl,
+    "https://api.github.com/user",
+    apiOptions,
+  );
   if (
-    !Number.isSafeInteger(user?.id) ||
+    typeof user?.id !== "number" ||
+    !Number.isSafeInteger(user.id) ||
     user.id <= 0 ||
     typeof user.login !== "string" ||
     !user.login ||
     user.login.length > 255
   )
-    throw new Error("Invalid GitHub user");
-  return { id: user.id as number, login: user.login as string };
+    throw new GitHubLoginError("profile", "invalid_response");
+  return { id: user.id, login: user.login };
 }

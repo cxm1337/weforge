@@ -1,5 +1,5 @@
 import { Github, LogOut, UserRound } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { requestTimeout } from "./request-timeout";
 
 const authPath = "/api/v1/auth";
@@ -100,10 +100,24 @@ export function restoreWorkspace() {
   if (saved) location.replace(saved);
 }
 
-const loginMessages = new Map([
+const loginMessages = new Map<string, ReactNode>([
   ["CANCELLED", "你已取消 GitHub 授权，随时可以重新登录。"],
   ["INVALID_STATE", "这次登录请求已失效，请从当前页面重新登录。"],
   ["FORBIDDEN", "未能确认组织成员身份，请使用已加入该组织的 GitHub 账号登录。"],
+  [
+    "ORG_ACCESS",
+    <>
+      GitHub 拒绝了组织成员查询。请在
+      <a
+        href="https://github.com/settings/applications"
+        target="_blank"
+        rel="noreferrer"
+      >
+        已授权的应用
+      </a>
+      中检查 WeForge 的组织访问权限，再重新登录。
+    </>,
+  ],
   ["UNAVAILABLE", "登录服务暂不可用，请稍后重试或查看服务状态。"],
 ]);
 

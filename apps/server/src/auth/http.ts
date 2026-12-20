@@ -1,7 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Pool } from "pg";
 import { fail, sendJson } from "../http.ts";
-import { authorizationUrl, githubMember, type AuthConfig } from "./github.ts";
+import {
+  authorizationUrl,
+  githubMember,
+  GitHubLoginError,
+  type AuthConfig,
+} from "./github.ts";
 import {
   createLoginAttempt,
   consumeLoginAttempt,
@@ -56,7 +61,12 @@ export function createAuthHandler(
     }
     function loginFailure(
       status: number,
-      reason: "CANCELLED" | "INVALID_STATE" | "FORBIDDEN" | "UNAVAILABLE",
+      reason:
+        | "CANCELLED"
+        | "INVALID_STATE"
+        | "FORBIDDEN"
+        | "ORG_ACCESS"
+        | "UNAVAILABLE",
     ) {
       const loginPage =
         path === prefix + "github" || path === prefix + "github/callback";
@@ -65,7 +75,13 @@ export function createAuthHandler(
         response.end();
         return;
       }
-      fail(response, status, reason === "CANCELLED" ? "FORBIDDEN" : reason);
+      fail(
+        response,
+        status,
+        reason === "CANCELLED" || reason === "ORG_ACCESS"
+          ? "FORBIDDEN"
+          : reason,
+      );
     }
 
     const previous = sessionToken(request.headers.cookie);
@@ -129,7 +145,16 @@ export function createAuthHandler(
       ]);
       response.writeHead(302, { Location: config.origin + "/" });
       response.end();
-    } catch {
+    } catch (error) {
+      if (error instanceof GitHubLoginError && error.organizationDenied)
+        return loginFailure(403, "ORG_ACCESS");
+      if (path === prefix + "github/callback") {
+        console.warn(
+          error instanceof GitHubLoginError
+            ? error.message
+            : "GitHub login: callback unavailable",
+        );
+      }
       loginFailure(503, "UNAVAILABLE");
     }
   };

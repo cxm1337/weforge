@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { after, before, test, type TestContext } from "node:test";
 import { Pool } from "pg";
 import { createAuthHandler } from "../src/auth/http.ts";
+import { githubMember } from "../src/auth/github.ts";
 import { workspaceAccess } from "../src/collab/access.ts";
 import { migrateJournal } from "../src/collab/journal.ts";
 
@@ -30,6 +31,7 @@ async function fixture(t: TestContext) {
   const stateHashes: Buffer[] = [];
   let membershipStatus = 200;
   let membershipState = "active";
+  let membershipHeaders: HeadersInit = {};
   let challenge = "";
   let exchanges = 0;
   const provider: typeof fetch = async (input, init) => {
@@ -66,7 +68,7 @@ async function fixture(t: TestContext) {
     assert.equal(url.pathname, "/user/memberships/orgs/" + githubOrg);
     return Response.json(
       { state: membershipState, organization: { login: githubOrg } },
-      { status: membershipStatus },
+      { status: membershipStatus, headers: membershipHeaders },
     );
   };
   const handle = createAuthHandler(
@@ -148,7 +150,8 @@ async function fixture(t: TestContext) {
     workspaceId,
     githubId,
     exchanges: () => exchanges,
-    membership(status: number, state: string) {
+    membership(status: number, state: string, headers: HeadersInit = {}) {
+      membershipHeaders = headers;
       membershipStatus = status;
       membershipState = state;
     },
@@ -257,6 +260,7 @@ test("unbound and expired login attempts cannot exchange an authorization code",
 test("absent or pending membership and upstream failure cannot issue a session", async (t) => {
   const f = await fixture(t);
   for (const [status, state, expected] of [
+    [403, "restricted", 403],
     [404, "missing", 403],
     [200, "pending", 403],
     [503, "unknown", 503],
@@ -272,7 +276,7 @@ test("absent or pending membership and upstream failure cannot issue a session",
     );
     assert.ok(!(await result.text()).includes(accessToken));
   }
-  assert.equal(f.exchanges(), 3);
+  assert.equal(f.exchanges(), 4);
 });
 
 test("browser login failures return to the guide with only a known reason", async (t) => {
@@ -280,6 +284,7 @@ test("browser login failures return to the guide with only a known reason", asyn
   for (const [status, query, reason] of [
     [200, "error=access_denied&error_description=private", "CANCELLED"],
     [200, "state=second-state", "INVALID_STATE"],
+    [403, "code=test-code", "ORG_ACCESS"],
     [404, "code=test-code", "FORBIDDEN"],
     [503, "code=test-code", "UNAVAILABLE"],
   ] as const) {
@@ -302,5 +307,93 @@ test("browser login failures return to the guide with only a known reason", asyn
         .some((value) => value.startsWith("weforge_session=")),
     );
   }
-  assert.equal(f.exchanges(), 2);
+  assert.equal(f.exchanges(), 3);
+});
+
+test("rate-limited membership checks never prompt for organization approval", async (t) => {
+  const f = await fixture(t);
+  for (const [status, headers] of [
+    [403, { "X-RateLimit-Remaining": "0" }],
+    [403, { "Retry-After": "60" }],
+    [429, {}],
+  ] as const) {
+    f.membership(status, "active", headers);
+    const { state, cookie } = await f.start();
+    const result = await f.request(
+      prefix + "/github/callback?state=" + state + "&code=test-code",
+      { headers: { cookie, accept: "text/html" } },
+    );
+    assert.equal(result.status, 303);
+    assert.equal(
+      result.headers.get("location"),
+      "/welcome?loginError=UNAVAILABLE",
+    );
+    assert.ok(
+      !result.headers
+        .getSetCookie()
+        .some((header) => header.startsWith("weforge_session=")),
+    );
+  }
+});
+
+test("provider diagnostics contain only known categories and status codes", async () => {
+  const config = {
+    clientId,
+    clientSecret,
+    organization: githubOrg,
+    origin: browserOrigin,
+  };
+  const run = (provider: typeof fetch) =>
+    githubMember(config, "test-code", "test-verifier", provider);
+  const sensitive = "private-provider-details";
+  await assert.rejects(
+    run(async () => {
+      throw new Error(sensitive);
+    }),
+    { message: "GitHub login: exchange network" },
+  );
+  await assert.rejects(
+    run(async () => {
+      throw new DOMException(sensitive, "TimeoutError");
+    }),
+    { message: "GitHub login: exchange timeout" },
+  );
+  await assert.rejects(
+    run(async () => new Response(sensitive)),
+    { message: "GitHub login: exchange invalid_response" },
+  );
+  await assert.rejects(
+    run(async () =>
+      Response.json({
+        error: "incorrect_client_credentials",
+        error_description: sensitive,
+      }),
+    ),
+    { message: "GitHub login: exchange credentials" },
+  );
+  await assert.rejects(
+    run(async () =>
+      Response.json({
+        error: "redirect_uri_mismatch",
+        error_description: sensitive,
+      }),
+    ),
+    { message: "GitHub login: exchange callback" },
+  );
+  assert.equal(
+    await run(async () => Response.json({ error: "bad_verification_code" })),
+    null,
+  );
+  // A 403 on the profile endpoint is not an organization membership response.
+  await assert.rejects(
+    run(async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/login/oauth/access_token")
+        return Response.json({ access_token: accessToken });
+      if (url.pathname === "/user")
+        return new Response(sensitive, { status: 403 });
+      return Response.json({ state: "active" });
+    }),
+    { message: "GitHub login: profile http 403", organizationDenied: false },
+  );
 });

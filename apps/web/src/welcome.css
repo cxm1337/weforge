@@ -140,6 +140,14 @@
   font-size: clamp(16px, 1.28vw, 20px);
   color: #345458;
 }
+.welcome-intro p[role="alert"] {
+  max-width: min(36em, 100%);
+}
+.welcome-intro p[role="alert"] a {
+  color: #075e42;
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
 .welcome-actions {
   justify-content: center;
   margin-top: clamp(26px, 2.35vw, 38px);

@@ -96,6 +96,27 @@ test(
     const browser = await chromium.launch({ channel });
     try {
       const errors = [];
+      // Check the recovery link locally without visiting GitHub or granting access.
+      const help = await browser.newPage({
+        viewport: { width: 375, height: 812 },
+      });
+      await help.goto(origin + "/welcome?loginError=ORG_ACCESS");
+      const settings = help
+        .getByRole("alert")
+        .getByRole("link", { name: "已授权的应用" });
+      await settings.waitFor();
+      assert.equal(
+        await settings.getAttribute("href"),
+        "https://github.com/settings/applications",
+      );
+      assert.equal(await settings.getAttribute("rel"), "noreferrer");
+      assert.equal(help.url(), origin + "/welcome");
+      assert.ok(
+        await help.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth,
+        ),
+      );
+      await help.close();
       const [mia, leo, sam] = await Promise.all(
         ["Mia", "Leo", "Sam"].map((login) => signIn(browser, login, errors)),
       );

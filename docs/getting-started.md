@@ -28,9 +28,11 @@ npm run dev
 
 ## GitHub 登录
 
-1. 在 [GitHub 开发者设置](https://github.com/settings/developers) 创建 OAuth App。Homepage URL 填 `http://127.0.0.1:5173`，Authorization callback URL 填 `http://127.0.0.1:5173/api/v1/auth/github/callback`。
+1. 在 [GitHub 开发者设置](https://github.com/settings/developers) 创建 OAuth App。Homepage URL 填 `http://127.0.0.1:5173`，Redirect URI（回调地址）填 `http://127.0.0.1:5173/api/v1/auth/github/callback`。使用精确地址，无需启用通配符或 Device Flow。
 2. 在本机 `infra/dev/.env` 填入 `GITHUB_CLIENT_ID` 和 `GITHUB_CLIENT_SECRET`。将 `GITHUB_ORGANIZATION` 设成团队的 GitHub 组织名，`APP_ORIGIN` 设成 `http://127.0.0.1:5173`。使用其他端口时同步调整两个 GitHub 地址。不要提交密钥。
-3. 重启开发服务，打开 [登录页](http://127.0.0.1:5173/login)，选择「使用 GitHub 登录」。首次使用需要授权读取组织成员身份。如果组织限制第三方应用，联系组织所有者批准这个 OAuth App。
+3. 重启开发服务，打开 [登录页](http://127.0.0.1:5173/login)，选择「使用 GitHub 登录」。首次使用需要授权读取组织成员身份。如果组织限制第三方应用，组织所有者还需要单独批准这个 OAuth App。
+
+如果个人授权成功后仍提示组织成员查询被拒绝，请打开 GitHub 的[已授权 OAuth 应用](https://github.com/settings/applications)，选择 WeForge，查看 **Organization access**。目标组织显示 **Restricted** 时，组织所有者可核对权限后点 **Grant**。普通成员可以申请批准。保留组织对其他应用的访问限制。授权生效后回到 WeForge，再点一次「使用 GitHub 登录」。
 
 登录时检查成员资格。会话有效期为 8 小时，退出立即撤销当前会话。由邀请链接进入时会返回原工作区和选中的文件。详见[登录与会话](decisions/0003-github-session.md)。
 
