@@ -563,3 +563,98 @@ test(
     }
   },
 );
+
+test(
+  "named versions, read-only comparisons and concurrent restores in three browsers",
+  { timeout: 120000 },
+  async (t) => {
+    await startDemo(t);
+    const channel =
+      process.env.WEFORGE_BROWSER_CHANNEL ||
+      (process.platform === "win32" && !existsSync(chromium.executablePath())
+        ? "msedge"
+        : undefined);
+    const browser = await chromium.launch({ channel });
+    try {
+      const errors = [];
+      const [mia, leo, sam] = await Promise.all(
+        ["Mia", "Leo", "Sam"].map((login) => signIn(browser, login, errors)),
+      );
+      await mia.getByRole("link", { name: /一起写代码/ }).click();
+      await button(mia, "新建文件").click();
+      await mia.getByLabel("文件路径").fill("src/history.ts");
+      await button(mia, "创建").click();
+      await mia.locator('.editor-filename [title="src/history.ts"]').waitFor();
+      await connection(mia, "online");
+      for (const page of [leo, sam]) {
+        await page.goto(mia.url());
+        await connection(page, "online");
+      }
+      const openHistory = async (page) => {
+        await button(page, "版本历史").click();
+        const dialog = page.getByRole("dialog", { name: "版本历史" });
+        await dialog.waitFor();
+        return dialog;
+      };
+      const saveVersion = async (label) => {
+        const dialog = await openHistory(mia);
+        await dialog.getByLabel("版本名称").fill(label);
+        await button(dialog, "保存版本").click();
+        await dialog.getByRole("button", { name: new RegExp(label) }).waitFor();
+        await button(dialog, "关闭").click();
+      };
+      await append(mia, "alpha");
+      await saved(mia);
+      await saveVersion("初稿");
+      await append(leo, "Beta");
+      await saved(leo);
+      await expectText(mia, "alphaBeta");
+      await saveVersion("二稿");
+      await sam.setViewportSize({ width: 375, height: 812 });
+      const view = await openHistory(sam);
+      await view.getByRole("button", { name: /初稿/ }).click();
+      await view.locator(".history-diff .monaco-diff-editor").waitFor();
+      assert.equal(await button(view, "还原此版本").count(), 0);
+      assert.equal(await button(view, "保存版本").count(), 0);
+      assert.ok(
+        await view.evaluate(
+          (dialog) => dialog.scrollWidth <= dialog.clientWidth + 1,
+        ),
+      );
+      await button(view, "关闭").click();
+      const history = await openHistory(mia);
+      await history.getByRole("button", { name: /初稿/ }).click();
+      await history.getByLabel("比较目标版本").selectOption({ index: 1 });
+      await history.locator(".history-diff .monaco-diff-editor").waitFor();
+      assert.equal(await button(history, "还原此版本").count(), 0);
+      await history.getByLabel("比较目标版本").selectOption("");
+      await button(history, "还原此版本").waitFor();
+      await append(leo, "Gamma");
+      await saved(leo);
+      await history.getByText(/文件有新修改/).waitFor();
+      assert.equal(await button(history, "还原此版本").count(), 0);
+      await button(history, "刷新历史").click();
+      await button(history, "还原此版本").waitFor();
+      mia.once("dialog", (dialog) => dialog.accept());
+      await button(history, "还原此版本").click();
+      await history.waitFor({ state: "hidden" });
+      await Promise.all(
+        [mia, leo, sam].map((page) => expectText(page, "alpha")),
+      );
+      const backup = await openHistory(leo);
+      await backup.getByRole("button", { name: /还原前备份/ }).click();
+      leo.once("dialog", (dialog) => dialog.accept());
+      await button(backup, "还原此版本").click();
+      await backup.waitFor({ state: "hidden" });
+      await Promise.all(
+        [mia, leo, sam].map((page) => expectText(page, "alphaBetaGamma")),
+      );
+      await mia.reload();
+      await connection(mia, "online");
+      await expectText(mia, "alphaBetaGamma");
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  },
+);

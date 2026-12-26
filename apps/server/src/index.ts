@@ -98,6 +98,7 @@ const handleWorkspaces = createWorkspaceHandler(
   authConfig?.origin,
   ensureSchema,
   (id) => closeCollaboration?.workspaceChanged(id),
+  (key) => closeCollaboration?.refresh(key),
 );
 
 const server = createServer(async (request, response) => {

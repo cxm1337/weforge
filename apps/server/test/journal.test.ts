@@ -137,6 +137,17 @@ test("normal writes checkpoint a full batch and keep retry receipts", async () =
     [key.workspaceId, key.fileId],
   );
   assert.deepEqual(rows.rows, [{ revision: "129" }]);
+  const versions = await pool.query(
+    "SELECT revision,kind,content FROM weforge_collab.file_versions WHERE workspace_id=$1 AND file_id=$2",
+    [key.workspaceId, key.fileId],
+  );
+  assert.deepEqual(versions.rows, [
+    {
+      revision: "128",
+      kind: "auto",
+      content: Buffer.from("a" + "b".repeat(127)),
+    },
+  ]);
   assert.equal(
     textFrom((await journal.recover(key)).update),
     doc.getText("content").toString(),

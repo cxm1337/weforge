@@ -1,4 +1,4 @@
-import { FileCode2, LockKeyhole, Users } from "lucide-react";
+import { FileCode2, LockKeyhole, Users, History } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as monaco from "monaco-editor/esm/vs/editor/editor.api.js";
 import * as Y from "yjs";
@@ -7,6 +7,7 @@ import { createDocumentEditor } from "./document-editor";
 import { openEditorSession, type EditorState } from "./editor-session";
 import type { Draft } from "./drafts";
 import { PeerAwareness } from "./peer-awareness";
+import { FileHistory } from "./file-history";
 import "./editor.css";
 
 interface EditorProps {
@@ -53,6 +54,8 @@ export function WorkspaceEditor({
   const presence = useRef<PeerAwareness | null>(null);
   const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [state, setState] = useState(initial);
+  const [showHistory, setShowHistory] = useState(false);
+  const [revision, setRevision] = useState(0n);
   const [peers, setPeers] = useState<string[]>([]);
   const dirtyCallback = useRef(onDirtyChange);
   dirtyCallback.current = onDirtyChange;
@@ -102,7 +105,11 @@ export function WorkspaceEditor({
       },
       awareness,
       () => metadata.current.onWorkspaceChange(),
-      (revision) => metadata.current.onRevision(revision),
+      (next) => {
+        const value = BigInt(next);
+        setRevision((previous) => (previous > value ? previous : value));
+        metadata.current.onRevision(next);
+      },
     );
     return () => {
       awareness.off("change", showPeers);
@@ -168,7 +175,28 @@ export function WorkspaceEditor({
             只读
           </span>
         )}
+        <button
+          type="button"
+          className="icon-button history-trigger"
+          title="版本历史"
+          aria-label="版本历史"
+          onClick={() => setShowHistory(true)}
+        >
+          <History size={17} aria-hidden="true" />
+        </button>
       </div>
+      {active && showHistory && (
+        <FileHistory
+          workspaceId={workspaceId}
+          fileId={fileId}
+          userId={userId}
+          fileName={fileName}
+          revision={revision.toString()}
+          editable={role !== "viewer"}
+          synced={state.connection === "online" && state.pending === 0}
+          onClose={() => setShowHistory(false)}
+        />
+      )}
       <div className="editor-host" ref={host} />
       <div className="editor-statusbar" role="status" aria-live="polite">
         <span className="editor-connection" data-state={state.connection}>

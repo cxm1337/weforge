@@ -37,6 +37,40 @@ const version = z
   .string()
   .max(19)
   .regex(/^(0|[1-9]\d*)$/);
+export const historyRevision = version.refine(
+  (value) => value.length < 19 || value <= "9223372036854775807",
+);
+const expected = { userId: z.uuid(), expectedRevision: historyRevision };
+export const historyCommandSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    ...expected,
+    action: z.literal("save"),
+    label: displayName.max(80),
+  }),
+  z.strictObject({
+    ...expected,
+    action: z.literal("restore"),
+    revision: historyRevision,
+  }),
+]);
+export type HistoryCommand = z.infer<typeof historyCommandSchema>;
+export interface FileVersion {
+  revision: string;
+  label: string;
+  creator: string | null;
+  kind: "manual" | "auto" | "backup" | "restore";
+  createdAt: string;
+}
+export interface VersionList {
+  currentRevision: string;
+  versions: FileVersion[];
+}
+export interface VersionComparison {
+  currentRevision: string;
+  original: string;
+  modified: string;
+}
+
 export const createFileSchema = z.object({ name: filePathSchema });
 export const moveFileSchema = createFileSchema.extend({ pathVersion: version });
 export const deleteFileSchema = z.object({

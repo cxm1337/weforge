@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Pool, PoolClient } from "pg";
 import * as Y from "yjs";
+import { saveCheckpointVersion } from "./versions.ts";
 import { transaction } from "../database.ts";
 
 export interface DocumentKey {
@@ -42,13 +43,19 @@ export class JournalError extends Error {
 }
 
 export async function migrateJournal(pool: Pool): Promise<void> {
-  const scripts = ["schema.sql", "file-tree.sql", "runtime.sql"];
+  const scripts = [
+    "schema.sql",
+    "file-tree.sql",
+    "runtime.sql",
+    "versions.sql",
+  ];
   const sql = await Promise.all(
     scripts.map((name) => readFile(new URL(name, import.meta.url), "utf8")),
   );
   await pool.query(sql.join("\n"));
 }
 
+const checkpointInterval = 128n;
 export const maxUpdateBytes = 1024 * 1024;
 
 export class CollaborationJournal {
@@ -139,7 +146,10 @@ export class CollaborationJournal {
       `,
         [...ids, sqlRevision],
       );
-      if (revision - BigInt(document.checkpoint_revision) >= 128n) {
+      if (
+        revision - BigInt(document.checkpoint_revision) >=
+        checkpointInterval
+      ) {
         await this.#checkpoint(client, ids, {
           ...document,
           revision: sqlRevision,
@@ -185,6 +195,11 @@ export class CollaborationJournal {
     // Parse the merged update before replacing the original log. Pending Yjs
     // updates are still valid here and can become visible after later appends.
     Y.decodeUpdate(checkpoint);
+    if (
+      BigInt(document.revision) - BigInt(document.checkpoint_revision) >=
+      checkpointInterval
+    )
+      await saveCheckpointVersion(client, ids, document.revision, checkpoint);
     await client.query(
       `
         UPDATE weforge_collab.documents SET checkpoint_revision = $3, checkpoint = $4

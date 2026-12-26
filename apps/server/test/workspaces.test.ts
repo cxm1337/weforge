@@ -19,6 +19,8 @@ import {
   sessionIdentity,
 } from "../src/auth/store.ts";
 import { CollaborationJournal, migrateJournal } from "../src/collab/journal.ts";
+import { fileHistory } from "../src/collab/versions.ts";
+import { transaction } from "../src/database.ts";
 import { createWorkspaceHandler } from "../src/workspaces.ts";
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -478,4 +480,228 @@ test("project ZIP contains only the latest saved text and follows workspace read
   doc.destroy();
   await owner.post(path + "/members/" + guest.userId + "/remove", {});
   assert.equal((await guest.get(zipPath)).status, 404);
+});
+
+test("file history follows moves, rejects stale restores and protects read-only members", async (t) => {
+  const f = await fixture(t);
+  const { owner, workspace, path, detail } = await f.project();
+  const viewer = await f.user();
+  const file = (await detail()).files[0];
+  const key = { workspaceId: workspace.id, fileId: file.id };
+  const url = path + "/files/" + file.id;
+  const endpoint = url + "/history";
+  const userId = owner.userId;
+  const save = {
+    action: "save",
+    userId,
+    expectedRevision: "0",
+    label: "初始版本",
+  };
+  assert.equal((await viewer.get(endpoint)).status, 404);
+  assert.equal(
+    (
+      await owner.post(path + "/members", {
+        login: viewer.login,
+        role: "viewer",
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await viewer.post(endpoint, { ...save, userId: viewer.userId })).status,
+    403,
+  );
+  assert.equal(
+    (await owner.post(endpoint, { ...save, userId: viewer.userId })).status,
+    403,
+  );
+  assert.equal(
+    (await owner.post(endpoint, save, "https://other.example")).status,
+    403,
+  );
+  assert.equal(
+    (await owner.post(endpoint, { ...save, label: " " })).status,
+    400,
+  );
+  assert.equal((await owner.post(endpoint, save)).status, 200);
+  assert.equal((await owner.post(endpoint, save)).status, 409);
+  assert.equal(
+    (
+      await owner.post(url + "/move", {
+        name: "src/guide.md",
+        pathVersion: "0",
+      })
+    ).status,
+    200,
+  );
+  const doc = new Y.Doc();
+  doc.getText("content").insert(0, "第二版 🚀");
+  const update = Y.encodeStateAsUpdate(doc);
+  const id = randomUUID();
+  await journal.append(key, id, update);
+  await journal.compact(key);
+  const comparison = await (await viewer.get(endpoint + "?revision=0")).json();
+  assert.deepEqual(comparison, {
+    currentRevision: "1",
+    original: "",
+    modified: "第二版 🚀",
+  });
+  const restore = {
+    action: "restore",
+    userId,
+    expectedRevision: "1",
+    revision: "0",
+  };
+  assert.equal(
+    (await viewer.post(endpoint, { ...restore, userId: viewer.userId })).status,
+    403,
+  );
+  assert.equal(
+    (await owner.post(endpoint, { ...restore, expectedRevision: "0" })).status,
+    409,
+  );
+  assert.equal(
+    (await owner.post(endpoint, { ...restore, revision: "10" })).status,
+    404,
+  );
+  assert.equal(
+    (await owner.get(endpoint + "?revision=not-a-number")).status,
+    400,
+  );
+  await assert.rejects(
+    transaction(pool, "write", async (client) => {
+      await fileHistory(
+        client,
+        journal,
+        workspace,
+        file.id,
+        { id: userId, login: owner.login },
+        new URLSearchParams(),
+        restore,
+      );
+      throw new Error("rollback restore");
+    }),
+    /rollback restore/,
+  );
+  assert.deepEqual(
+    await (await owner.get(endpoint + "?revision=0")).json(),
+    comparison,
+  );
+  const results = await Promise.all([
+    owner.post(endpoint, restore),
+    owner.post(endpoint, restore),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+  assert.equal((await journal.append(key, id, update)).duplicate, true);
+  const versions = await (await viewer.get(endpoint)).json();
+  assert.equal(versions.currentRevision, "2");
+  assert.deepEqual(
+    versions.versions.map((v: { kind: string }) => v.kind),
+    ["restore", "backup", "manual"],
+  );
+  assert.equal(versions.versions[2].creator, owner.login);
+  assert.equal(versions.versions[2].label, "初始版本");
+  assert.deepEqual(
+    await (await owner.get(endpoint + "?revision=1&against=0")).json(),
+    { currentRevision: "2", original: "第二版 🚀", modified: "" },
+  );
+  assert.equal(
+    (
+      await owner.post(endpoint, {
+        ...restore,
+        revision: "1",
+        expectedRevision: "2",
+      })
+    ).status,
+    200,
+  );
+  assert.equal(
+    (await (await owner.get(endpoint + "?revision=0")).json()).modified,
+    "第二版 🚀",
+  );
+  assert.equal(
+    (await owner.post(url + "/delete", { revision: "3", pathVersion: "1" }))
+      .status,
+    200,
+  );
+  assert.equal((await owner.get(endpoint)).status, 404);
+  doc.destroy();
+});
+
+test("history measures UTF-8 bytes and never restores without a backup", async (t) => {
+  const f = await fixture(t);
+  const { owner, workspace, path, detail } = await f.project();
+  const file = (await detail()).files[0];
+  const key = { workspaceId: workspace.id, fileId: file.id };
+  const endpoint = path + "/files/" + file.id + "/history";
+  const doc = new Y.Doc();
+  const append = async (value: string) => {
+    const vector = Y.encodeStateVector(doc);
+    doc.getText("content").insert(0, value);
+    await journal.append(key, randomUUID(), Y.encodeStateAsUpdate(doc, vector));
+  };
+  const save = {
+    action: "save",
+    userId: owner.userId,
+    label: "limit",
+    expectedRevision: "2",
+  };
+  await append("🚀".repeat(131072));
+  await append("🚀".repeat(131072));
+  assert.equal((await owner.post(endpoint, save)).status, 200);
+  await append("x");
+  assert.equal(
+    (await owner.post(endpoint, { ...save, expectedRevision: "3" })).status,
+    413,
+  );
+  assert.equal((await owner.get(endpoint + "?revision=2")).status, 413);
+  assert.equal(
+    (
+      await owner.post(endpoint, {
+        action: "restore",
+        userId: owner.userId,
+        expectedRevision: "3",
+        revision: "2",
+      })
+    ).status,
+    413,
+  );
+  const list = await (await owner.get(endpoint)).json();
+  assert.equal(list.currentRevision, "3");
+  assert.equal(list.versions.length, 1);
+  const restored = new Y.Doc();
+  Y.applyUpdate(restored, (await journal.recover(key)).update);
+  assert.ok(
+    restored.getText("content").toString() ===
+      doc.getText("content").toString(),
+  );
+  restored.destroy();
+  doc.destroy();
+});
+
+test("history retains only the newest 50 revisions in numeric order", async (t) => {
+  const f = await fixture(t);
+  const { owner, workspace, path, detail } = await f.project();
+  const file = (await detail()).files[0];
+  const key = { workspaceId: workspace.id, fileId: file.id };
+  const endpoint = path + "/files/" + file.id + "/history";
+  const doc = new Y.Doc();
+  for (let i = 1; i <= 51; i++) {
+    const vector = Y.encodeStateVector(doc);
+    doc.getText("content").insert(0, "x");
+    await journal.append(key, randomUUID(), Y.encodeStateAsUpdate(doc, vector));
+    const result = await owner.post(endpoint, {
+      action: "save",
+      userId: owner.userId,
+      expectedRevision: String(i),
+      label: "version " + i,
+    });
+    assert.equal(result.status, 200);
+  }
+  const list = await (await owner.get(endpoint)).json();
+  assert.equal(list.versions.length, 50);
+  assert.equal(list.versions[0].revision, "51");
+  assert.equal(list.versions[49].revision, "2");
+  assert.equal((await owner.get(endpoint + "?revision=1")).status, 404);
+  doc.destroy();
 });

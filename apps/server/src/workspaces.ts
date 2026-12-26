@@ -18,12 +18,13 @@ import { transaction } from "./database.ts";
 import { fail, sendJson, RequestError, readBody } from "./http.ts";
 import { seedNodeTemplate } from "./node-template.ts";
 import { workspaceArchive } from "./archive.ts";
-import { CollaborationJournal } from "./collab/journal.ts";
+import { fileHistory } from "./collab/versions.ts";
+import { CollaborationJournal, type DocumentKey } from "./collab/journal.ts";
 
 const uuid =
   "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 const pathPattern = new RegExp(
-  `^${workspacesPath}(?:/(${uuid})(?:/(files|members|archive)(?:/(${uuid})/(move|delete|remove))?)?)?$`,
+  `^${workspacesPath}(?:/(${uuid})(?:/(files|members|archive)(?:/(${uuid})/(move|delete|remove|history))?)?)?$`,
 );
 // Early collaboration deployments created memberships and documents without
 // display names. Their immutable IDs remain a usable label in the explorer.
@@ -212,6 +213,7 @@ export function createWorkspaceHandler(
   origin: string | undefined,
   ensureReady?: (pool: Pool) => Promise<void>,
   workspaceChanged?: (workspaceId: string) => void,
+  refreshDocument?: (key: DocumentKey) => void,
 ) {
   return async (
     request: IncomingMessage,
@@ -228,13 +230,15 @@ export function createWorkspaceHandler(
       return fail(response, 404, "NOT_FOUND");
     const write = request.method === "POST";
     const methods =
-      resource === "archive"
-        ? ["GET"]
-        : resource
-          ? ["POST"]
-          : workspaceId
-            ? ["GET"]
-            : ["GET", "POST"];
+      operation === "history"
+        ? ["GET", "POST"]
+        : resource === "archive"
+          ? ["GET"]
+          : resource
+            ? ["POST"]
+            : workspaceId
+              ? ["GET"]
+              : ["GET", "POST"];
     if (!methods.includes(request.method ?? "")) {
       response.setHeader("Allow", methods.join(", "));
       return fail(response, 405, "METHOD_NOT_ALLOWED");
@@ -274,6 +278,18 @@ export function createWorkspaceHandler(
           const workspace = rows[0];
           if (!workspace) throw new RequestError(404, "NOT_FOUND");
           if (!resource) return detail(client, workspace, user.id);
+          if (operation === "history") {
+            const query = new URLSearchParams(request.url?.split("?")[1]);
+            return fileHistory(
+              client,
+              new CollaborationJournal(pool),
+              workspace,
+              targetId.toLowerCase(),
+              user,
+              query,
+              body,
+            );
+          }
           if (resource === "archive")
             return workspaceArchive(
               client,
@@ -303,7 +319,14 @@ export function createWorkspaceHandler(
           };
         },
       );
-      if (write && workspaceId) workspaceChanged?.(workspaceId.toLowerCase());
+      if (operation === "history") {
+        if ("restored" in result && typeof result.restored === "string")
+          refreshDocument?.({
+            workspaceId: workspaceId.toLowerCase(),
+            fileId: targetId.toLowerCase(),
+          });
+      } else if (write && workspaceId)
+        workspaceChanged?.(workspaceId.toLowerCase());
       if (Buffer.isBuffer(result)) {
         response.writeHead(200, {
           "Cache-Control": "no-store",

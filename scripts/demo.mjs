@@ -100,6 +100,7 @@ async function launch() {
       origin,
       undefined,
       (id) => closeSockets?.workspaceChanged(id),
+      (key) => closeSockets?.refresh(key),
     );
     const assets = sirv(
       fileURLToPath(new URL("../apps/web/dist", import.meta.url)),
