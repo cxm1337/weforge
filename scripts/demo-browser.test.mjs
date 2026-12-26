@@ -202,12 +202,30 @@ test(
       await saved(mia);
       await expectText(leo, "Mia");
       await mia.keyboard.press("Shift+ArrowLeft");
-      await leo
+      // Sam can have a caret too. Only Mia has a non-empty selection.
+      const selection = leo
         .locator(
-          ".workspace-editor:not([hidden]) .editor-host .yRemoteSelectionHead",
+          ".workspace-editor:not([hidden]) .editor-host .yRemoteSelection",
         )
-        .first()
-        .waitFor();
+        .first();
+      await selection.waitFor();
+      const peerId = (await selection.getAttribute("class")).match(
+        /yRemoteSelection-(\d+)/,
+      )?.[1];
+      assert.ok(peerId);
+      const miaCursor = leo
+        .locator(
+          ".workspace-editor:not([hidden]) .editor-host .yRemoteSelectionHead-" +
+            peerId,
+        )
+        .first();
+      await miaCursor.waitFor();
+      const miaTabs = mia.getByRole("group", { name: "打开的文件" });
+      await button(miaTabs, "README.md").click();
+      await miaCursor.waitFor({ state: "hidden" });
+      await button(miaTabs, "src/shared.txt").click();
+      await miaCursor.waitFor();
+      t.diagnostic("Switching files hides and restores the remote cursor.");
       await append(leo, "Leo");
       await saved(leo);
       await expectText(mia, "MiaLeo");
@@ -360,6 +378,14 @@ test(
         )
         .waitFor();
       await expectText(leo, merged);
+      assert.deepEqual(await tabs.locator(".tab-select").allTextContents(), [
+        "joint.txt",
+        "README.md",
+      ]);
+      assert.equal(
+        await tab("docs/joint.txt").getAttribute("aria-current"),
+        "page",
+      );
       t.diagnostic(
         "Filtering, stable file IDs, offline merge and reload verified.",
       );
@@ -398,7 +424,6 @@ test(
       await expectText(leo, merged + "X");
       assert.equal(await tabs.locator(".editor-tab").count(), 1);
       await switchAccount("Leo");
-      await connection(leo, "online");
       await saved(leo);
       await tab("README.md").click();
       await saved(leo);
@@ -510,15 +535,18 @@ test(
       await leo.goto(origin + "/login");
       await leo.getByRole("button", { name: /Leo/ }).waitFor();
       await expectText(mia, recovered + "next");
-      await mia.addInitScript(() =>
-        Object.defineProperty(window, "indexedDB", {
-          get() {
-            throw new Error("disabled");
-          },
-        }),
-      );
+      await mia.addInitScript(() => {
+        for (const key of ["indexedDB", "sessionStorage"]) {
+          Object.defineProperty(window, key, {
+            get() {
+              throw new Error("disabled");
+            },
+          });
+        }
+      });
       await mia.reload();
       await connection(mia, "online");
+      assert.equal(await miaTabs.locator(".editor-tab").count(), 1);
       await mia.context().setOffline(true);
       await connection(mia, "offline");
       await append(mia, "fallback");

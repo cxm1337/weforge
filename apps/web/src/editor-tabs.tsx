@@ -18,6 +18,23 @@ function selectedId() {
   return new URLSearchParams(location.search).get("file");
 }
 
+function tabKey(userId: string, workspaceId: string) {
+  return `weforge.tabs.${userId}.${workspaceId}`;
+}
+
+function rememberedTabs(userId: string, workspaceId: string): string[] {
+  try {
+    const value: unknown = JSON.parse(
+      sessionStorage.getItem(tabKey(userId, workspaceId)) ?? "[]",
+    );
+    if (Array.isArray(value))
+      return value.filter((id) => typeof id === "string");
+  } catch {
+    // The workspace still opens if storage is disabled or the entry is invalid.
+  }
+  return [];
+}
+
 export function workspaceUrl(workspaceId: string, fileId?: string) {
   const base = "/workspaces/" + encodeURIComponent(workspaceId);
   return fileId ? base + "?file=" + encodeURIComponent(fileId) : base;
@@ -69,9 +86,15 @@ export function useEditorTabs(
         files.find((f) => f.name === "README.md")?.id ??
         files[0]?.id ??
         null;
-      const open = files.filter(
-        (file) => file.id === id || drafts.has(file.id),
-      );
+      // Only reopen IDs that are still present in this member's file tree.
+      // A direct file link and pending drafts take precedence over stale storage.
+      const byId = new Map(files.map((file) => [file.id, file]));
+      const ids = new Set(rememberedTabs(userId, workspace.id));
+      if (id) ids.add(id);
+      for (const file of restored) ids.add(file.id);
+      const open = Array.from(ids)
+        .map((key) => byId.get(key))
+        .filter((file) => file !== undefined);
       setOriginal({ userId, workspace });
       setTabs(
         open.map((file) => ({
@@ -91,6 +114,19 @@ export function useEditorTabs(
       cancelled = true;
     };
   }, [live, ready, workspaceId]);
+
+  const openIds = JSON.stringify(tabs.map((tab) => tab.file.id));
+  useEffect(() => {
+    if (!original || !ready || changedAccount) return;
+    try {
+      sessionStorage.setItem(
+        tabKey(original.userId, original.workspace.id),
+        openIds,
+      );
+    } catch {
+      // Tab order is optional. Draft persistence has its own error handling.
+    }
+  }, [original, ready, changedAccount, openIds]);
 
   // A changed path must not remount a model. Retain detached dirty models for copying.
   useEffect(() => {

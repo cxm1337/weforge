@@ -109,7 +109,7 @@ export function openEditorSession(
         JSON.stringify({
           version: 1,
           type: "presence",
-          selection: awareness.getLocalState()?.selection ?? null,
+          selection: awareness.visibleSelection,
         }),
       );
     }, 100);

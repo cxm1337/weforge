@@ -50,6 +50,7 @@ export function WorkspaceEditor({
   const initialDrafts = useRef(restored);
   const host = useRef<HTMLDivElement>(null);
   const history = useRef<Y.UndoManager | null>(null);
+  const presence = useRef<PeerAwareness | null>(null);
   const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [state, setState] = useState(initial);
   const [peers, setPeers] = useState<string[]>([]);
@@ -61,6 +62,7 @@ export function WorkspaceEditor({
   useEffect(() => {
     const doc = new Y.Doc();
     const awareness = new PeerAwareness(doc);
+    presence.current = awareness;
     const showPeers = () => setPeers(awareness.logins);
     awareness.on("change", showPeers);
     const { editor, undo, dispose } = createDocumentEditor(
@@ -108,15 +110,17 @@ export function WorkspaceEditor({
       dispose();
       doc.destroy();
       history.current = null;
+      presence.current = null;
       instance.current = null;
     };
   }, [workspaceId, fileId, role, userId]);
 
   useEffect(() => {
     // Edits on opposite sides of a quick tab switch are distinct undo steps.
+    presence.current?.setActive(active);
     history.current?.stopCapturing();
     if (active) instance.current?.layout();
-  }, [active]);
+  }, [active, workspaceId, fileId, role, userId]);
 
   useEffect(() => {
     const model = instance.current?.getModel();
