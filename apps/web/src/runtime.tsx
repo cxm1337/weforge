@@ -96,9 +96,7 @@ function ConflictDialog({
           </li>
         ))}
       </ul>
-      {dirty && (
-        <p className="field-hint">当前文件尚未保存，保存后才能继续。</p>
-      )}
+      {dirty && <p className="field-hint">仍有文件未保存，保存后才能继续。</p>}
       <div className="form-actions">
         <button className="button" onClick={onCancel}>
           取消
@@ -398,7 +396,7 @@ function RuntimeControls({
         </p>
       )}
       {editable && canStart && dirty && (
-        <p className="runtime-hint">当前文件尚未保存，保存后才能启动或同步。</p>
+        <p className="runtime-hint">仍有文件未保存，保存后才能启动或同步。</p>
       )}
       {notice && (
         <div className="runtime-note" role="status">

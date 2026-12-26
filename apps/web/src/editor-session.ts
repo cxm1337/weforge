@@ -11,6 +11,7 @@ import {
 } from "@weforge/protocol/workspaces";
 import * as Y from "yjs";
 import type { PeerAwareness } from "./peer-awareness";
+import { saveDraft, deleteDrafts, type Draft } from "./drafts";
 import { requestTimeout } from "./request-timeout";
 
 export type EditorState = {
@@ -19,11 +20,17 @@ export type EditorState = {
   acknowledged: boolean;
   writable: boolean;
   message?: string;
+  local?: "writing" | "saved" | "failed";
+  cleanupFailed?: boolean;
+  discard?: () => Promise<void>;
 };
 
 const remote = Symbol("server");
-type PendingUpdate = { message: ClientUpdate; bytes: number };
-const drafts = new Map<string, Map<string, PendingUpdate>>();
+type PendingUpdate = {
+  message: ClientUpdate;
+  bytes: number;
+  stored: Promise<number | undefined>;
+};
 const maxUpdateBytes = 1024 * 1024;
 
 function encode(bytes: Uint8Array) {
@@ -42,17 +49,25 @@ export function openEditorSession(
   workspaceId: string,
   fileId: string,
   role: WorkspaceRole,
-  login: string | undefined,
+  userId: string,
+  restored: Draft[],
   doc: Y.Doc,
   onState: (state: EditorState) => void,
   awareness: PeerAwareness,
   onWorkspaceChange: () => void,
   onRevision: (revision: string) => void,
 ) {
-  const key = JSON.stringify([login, workspaceId, fileId]);
-  const pending =
-    (login && drafts.get(key)) || new Map<string, PendingUpdate>();
-  drafts.delete(key);
+  const pending = new Map<string, PendingUpdate>();
+  for (const { id, message } of restored) {
+    pending.set(message.updateId, {
+      message,
+      bytes: decode(message.update).length,
+      stored: Promise.resolve(id),
+    });
+  }
+  const writing = new Set<string>();
+  const failed = new Set<string>();
+  let localQueue = Promise.resolve();
   const controller = new AbortController();
   let socket: WebSocket | null = null;
   let timer: number | undefined;
@@ -69,7 +84,15 @@ export function openEditorSession(
   };
 
   function publish(change: Partial<EditorState> = {}) {
-    state = { ...state, ...change, pending: pending.size };
+    if (closed) return;
+    const local = !pending.size
+      ? undefined
+      : failed.size
+        ? "failed"
+        : writing.size
+          ? "writing"
+          : "saved";
+    state = { ...state, ...change, local, pending: pending.size };
     onState(state);
   }
 
@@ -110,7 +133,33 @@ export function openEditorSession(
 
   function block(message: string) {
     disconnect();
-    publish({ connection: "blocked", writable: false, message });
+    publish({
+      connection: "blocked",
+      writable: false,
+      message,
+      discard: receivedSnapshot && pending.size ? discard : undefined,
+    });
+  }
+
+  // Permanently rejected updates (e.g. oversized pastes) must not keep
+  // re-opening a read-only tab on every visit. Only a blocked socket may discard.
+  async function discard() {
+    if (closed || state.connection !== "blocked") return;
+    publish({ discard: undefined });
+    try {
+      const keys = await Promise.all(
+        Array.from(pending.values(), (item) => item.stored),
+      );
+      const ids = keys.filter((key): key is number => key !== undefined);
+      if (ids.length) await deleteDrafts(ids);
+      pending.clear();
+      publish({
+        acknowledged: false,
+        message: "本机草稿已清除。请关闭并重新打开文件。",
+      });
+    } catch {
+      publish({ message: "清除失败，请复制未保存的内容。", discard });
+    }
   }
 
   function flush() {
@@ -134,9 +183,27 @@ export function openEditorSession(
   function localUpdate(bytes: Uint8Array, origin: unknown) {
     if (origin === remote) return;
     const updateId = crypto.randomUUID();
-    pending.set(updateId, {
-      bytes: bytes.length,
-      message: { version: 1, type: "update", updateId, update: encode(bytes) },
+    const message: ClientUpdate = {
+      version: 1,
+      type: "update",
+      updateId,
+      update: encode(bytes),
+    };
+    writing.add(updateId);
+    // Never persist a dependent Yjs update behind a missing local predecessor.
+    const stored = localQueue
+      .then(() =>
+        failed.size
+          ? undefined
+          : saveDraft(userId, workspaceId, fileId, message),
+      )
+      .catch(() => undefined);
+    pending.set(updateId, { bytes: bytes.length, message, stored });
+    localQueue = stored.then((id) => {
+      writing.delete(updateId);
+      if (!pending.has(updateId)) return;
+      if (id === undefined) failed.add(updateId);
+      publish();
     });
     publish();
     flush();
@@ -227,6 +294,14 @@ export function openEditorSession(
         if (event.fileId !== fileId) throw new Error("Unexpected file");
         if ("revision" in event) onRevision(event.revision);
         if (event.type === "snapshot") {
+          if (!userId || event.userId !== userId) {
+            block("登录账号已变更，请重新打开工作区。");
+            return;
+          }
+          if (role !== "viewer" && (!event.role || event.role === "viewer")) {
+            block("编辑权限已变更，本机草稿未提交。请重新打开工作区。");
+            return;
+          }
           if (receivedSnapshot) onWorkspaceChange();
           Y.applyUpdate(doc, decode(event.update), remote);
           if (!receivedSnapshot) {
@@ -248,10 +323,16 @@ export function openEditorSession(
           awareness.leave(event.peerId);
         } else if (event.type === "update") {
           Y.applyUpdate(doc, decode(event.update), remote);
-        } else if (
-          event.updateId === inFlight &&
-          pending.delete(event.updateId)
-        ) {
+        } else if (event.updateId === inFlight) {
+          const item = pending.get(event.updateId);
+          if (!item) return;
+          pending.delete(event.updateId);
+          writing.delete(event.updateId);
+          failed.delete(event.updateId);
+          // An ack can race the local write, even after the tab is closed.
+          void item.stored
+            .then((id) => (id === undefined ? undefined : deleteDrafts([id])))
+            .catch(() => publish({ cleanupFailed: true }));
           inFlight = undefined;
           publish({ acknowledged: true });
           flush();
@@ -269,7 +350,7 @@ export function openEditorSession(
   }
 
   function beforeUnload(event: BeforeUnloadEvent) {
-    if (pending.size) {
+    if (pending.size && state.local !== "saved") {
       event.preventDefault();
       event.returnValue = true;
     }
@@ -290,6 +371,5 @@ export function openEditorSession(
     window.removeEventListener("beforeunload", beforeUnload);
     window.removeEventListener("online", connect);
     window.removeEventListener("offline", goOffline);
-    if (login && pending.size) drafts.set(key, pending);
   };
 }

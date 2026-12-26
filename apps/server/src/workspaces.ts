@@ -149,6 +149,7 @@ async function createWorkspace(
 async function detail(
   client: PoolClient,
   workspace: Workspace,
+  userId: string,
 ): Promise<WorkspaceDetail> {
   const files = await client.query<WorkspaceFile>(
     `SELECT ${fileFields}
@@ -162,7 +163,7 @@ async function detail(
      ORDER BY (m.role = 'owner') DESC, lower(u.login), u.user_id`,
     [workspace.id],
   );
-  return { workspace, files: files.rows, members: members.rows };
+  return { workspace, userId, files: files.rows, members: members.rows };
 }
 
 async function setMember(
@@ -272,7 +273,7 @@ export function createWorkspaceHandler(
           );
           const workspace = rows[0];
           if (!workspace) throw new RequestError(404, "NOT_FOUND");
-          if (!resource) return detail(client, workspace);
+          if (!resource) return detail(client, workspace, user.id);
           if (resource === "archive")
             return workspaceArchive(
               client,

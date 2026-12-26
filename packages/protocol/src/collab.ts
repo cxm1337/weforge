@@ -61,7 +61,13 @@ export const collaborationEventSchema = z.discriminatedUnion("type", [
   presenceSchema,
   z.object({ version, type: z.literal("workspaceChanged"), fileId }),
   z.object({ version, type: z.literal("leave"), fileId, peerId }),
-  z.object({ ...delivery, type: z.literal("snapshot"), update }),
+  z.object({
+    ...delivery,
+    type: z.literal("snapshot"),
+    update,
+    userId: z.uuid().optional(),
+    role: z.enum(["owner", "editor", "viewer"]).optional(),
+  }),
   z.object({ ...delivery, type: z.literal("durabilityAck"), updateId }),
   z.object({ ...delivery, type: z.literal("update"), updateId, update }),
   z.object({

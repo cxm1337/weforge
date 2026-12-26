@@ -5,6 +5,7 @@ import * as Y from "yjs";
 import type { WorkspaceRole } from "@weforge/protocol/workspaces";
 import { createDocumentEditor } from "./document-editor";
 import { openEditorSession, type EditorState } from "./editor-session";
+import type { Draft } from "./drafts";
 import { PeerAwareness } from "./peer-awareness";
 import "./editor.css";
 
@@ -13,7 +14,9 @@ interface EditorProps {
   fileId: string;
   fileName: string;
   role: WorkspaceRole;
-  login?: string;
+  active: boolean;
+  userId: string;
+  restored: Draft[];
   onDirtyChange?: (dirty: boolean) => void;
   onWorkspaceChange: () => void;
   onRevision: (revision: string) => void;
@@ -37,12 +40,16 @@ export function WorkspaceEditor({
   fileId,
   fileName,
   role,
-  login,
+  active,
+  userId,
+  restored,
   onDirtyChange,
   onWorkspaceChange,
   onRevision,
 }: EditorProps) {
+  const initialDrafts = useRef(restored);
   const host = useRef<HTMLDivElement>(null);
+  const history = useRef<Y.UndoManager | null>(null);
   const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const [state, setState] = useState(initial);
   const [peers, setPeers] = useState<string[]>([]);
@@ -56,7 +63,7 @@ export function WorkspaceEditor({
     const awareness = new PeerAwareness(doc);
     const showPeers = () => setPeers(awareness.logins);
     awareness.on("change", showPeers);
-    const { editor, dispose } = createDocumentEditor(
+    const { editor, undo, dispose } = createDocumentEditor(
       host.current!,
       doc,
       {
@@ -71,6 +78,7 @@ export function WorkspaceEditor({
       },
       awareness,
     );
+    history.current = undo;
     instance.current = editor;
     let writable = false;
 
@@ -78,7 +86,8 @@ export function WorkspaceEditor({
       workspaceId,
       fileId,
       role,
-      login,
+      userId,
+      initialDrafts.current,
       doc,
       (next) => {
         if (writable !== next.writable) {
@@ -86,6 +95,7 @@ export function WorkspaceEditor({
           editor.updateOptions({ readOnly: !writable });
         }
         setState(next);
+        if (!next.pending) initialDrafts.current = [];
         dirtyCallback.current?.(next.pending > 0);
       },
       awareness,
@@ -95,12 +105,18 @@ export function WorkspaceEditor({
     return () => {
       awareness.off("change", showPeers);
       close();
-      dirtyCallback.current?.(false);
       dispose();
       doc.destroy();
+      history.current = null;
       instance.current = null;
     };
-  }, [workspaceId, fileId, role, login]);
+  }, [workspaceId, fileId, role, userId]);
+
+  useEffect(() => {
+    // Edits on opposite sides of a quick tab switch are distinct undo steps.
+    history.current?.stopCapturing();
+    if (active) instance.current?.layout();
+  }, [active]);
 
   useEffect(() => {
     const model = instance.current?.getModel();
@@ -113,7 +129,7 @@ export function WorkspaceEditor({
       );
     monaco.editor.setModelLanguage(model, language?.id ?? "plaintext");
     instance.current?.updateOptions({ ariaLabel: `编辑 ${fileName}` });
-  }, [workspaceId, fileId, fileName, role, login]);
+  }, [workspaceId, fileId, fileName, role, userId]);
 
   const saveText = state.pending
     ? `未保存 · ${state.pending} 项更改`
@@ -123,7 +139,11 @@ export function WorkspaceEditor({
         ? "已同步"
         : "";
   return (
-    <section className="workspace-editor" aria-label="文件编辑器">
+    <section
+      hidden={!active}
+      className="workspace-editor"
+      aria-label="文件编辑器"
+    >
       <div className="editor-heading">
         <div className="editor-filename">
           <FileCode2 aria-hidden="true" size={16} />
@@ -151,6 +171,34 @@ export function WorkspaceEditor({
           {connections[state.connection]}
         </span>
         {saveText && <span data-unsaved={state.pending > 0}>{saveText}</span>}
+        {state.local && (
+          <span className={state.local === "failed" ? "editor-message" : ""}>
+            {state.local === "saved"
+              ? "草稿已存本机"
+              : state.local === "failed"
+                ? "本机保存失败，请保留页面"
+                : "正在保存到本机…"}
+          </span>
+        )}
+        {state.discard && (
+          <button
+            className="button"
+            type="button"
+            onClick={() => {
+              if (
+                window.confirm(
+                  "请先复制需要保留的内容。确定放弃此文件未提交的本机草稿吗？此操作无法撤销。",
+                )
+              )
+                void state.discard?.();
+            }}
+          >
+            放弃本机草稿
+          </button>
+        )}
+        {state.cleanupFailed && (
+          <span className="editor-message">本机草稿清理失败</span>
+        )}
         {state.message && (
           <span className="editor-message">{state.message}</span>
         )}

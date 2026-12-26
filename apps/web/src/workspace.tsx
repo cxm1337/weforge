@@ -35,6 +35,7 @@ import { ApiError, errorMessage, request, useResource } from "./workspace-api";
 import { rememberWorkspace } from "./account";
 import { Dialog } from "./dialog";
 import { FileDialog, FileList, invalidPath } from "./file-tree";
+import { useEditorTabs, EditorTabs, workspaceUrl } from "./editor-tabs";
 import { RuntimePanel } from "./runtime";
 import { ProjectActions } from "./download";
 import balloon from "./art/balloon.png";
@@ -50,11 +51,6 @@ const roleLabels: Record<WorkspaceRole, string> = {
   editor: "可编辑",
   viewer: "只读",
 };
-
-function workspaceUrl(workspaceId: string, fileId?: string) {
-  const base = "/workspaces/" + encodeURIComponent(workspaceId);
-  return fileId ? base + "?file=" + encodeURIComponent(fileId) : base;
-}
 
 function normalizeFileName(value: string) {
   return value.normalize("NFC").toLowerCase();
@@ -578,12 +574,10 @@ function ShareDialog({
 
 export function WorkspacePage({
   workspaceId,
-  login,
   demo,
   onDirtyChange,
 }: {
   workspaceId: string;
-  login: string;
   demo?: boolean;
   onDirtyChange: (dirty: boolean) => void;
 }) {
@@ -607,65 +601,10 @@ export function WorkspacePage({
         : file,
     );
   }
-  const [selected, setSelected] = useState(() =>
-    new URLSearchParams(location.search).get("file"),
-  );
-  const [blockedFile, setBlockedFile] = useState<string | null>(null);
-  // Keep the editor mounted even when a refresh reports a deletion or a
-  // revoked membership. The user can still copy their unacknowledged edits.
-  const [draft, setDraft] = useState<{
-    file: WorkspaceFile;
-    workspace: Workspace;
-  } | null>(null);
-  const data: WorkspaceDetail | undefined =
-    live ??
-    (draft
-      ? {
-          workspace: { ...draft.workspace, role: "viewer" },
-          files: [],
-          members: [],
-        }
-      : undefined);
-  const listed = selected
-    ? data?.files.find((item) => item.id === selected)
-    : (data?.files.find((item) => item.name === "README.md") ?? data?.files[0]);
-  const file = listed ?? draft?.file;
-  const detached =
-    draft && (!listed || live?.workspace.role !== draft.workspace.role);
-  function selectFile(id: string) {
-    if (id === selected) return;
-    if (draft) {
-      setBlockedFile(id);
-      return;
-    }
-    history.pushState(null, "", workspaceUrl(workspaceId, id));
-    setSelected(id);
-  }
-  useEffect(() => {
-    // Same-document navigations don't trigger beforeunload. Keep a pending
-    // draft mounted even if the user goes back while offline.
-    function onNavigate() {
-      const next = new URLSearchParams(location.search).get("file");
-      if (draft && next !== draft.file.id) {
-        history.replaceState(
-          null,
-          "",
-          workspaceUrl(workspaceId, draft.file.id),
-        );
-        setBlockedFile(next);
-      } else setSelected(next);
-    }
-    window.addEventListener("popstate", onNavigate);
-    return () => window.removeEventListener("popstate", onNavigate);
-  }, [draft, workspaceId]);
-  useEffect(() => {
-    // Resolve the initial README (or first file) once. A move, a new README
-    // or a changed sort order must not silently switch the active document.
-    if (!selected && file) {
-      setSelected(file.id);
-      history.replaceState(null, "", workspaceUrl(workspaceId, file.id));
-    }
-  }, [selected, workspaceId, file]);
+  const editor = useEditorTabs(workspaceId, live);
+  const { data, listed, selected, detached, file, selectFile, dirty, tabs } =
+    editor;
+  useEffect(() => onDirtyChange(dirty), [dirty, onDirtyChange]);
   const keyword = normalizeFileName(filter.trim());
   const visibleFiles = useMemo(
     () =>
@@ -698,7 +637,7 @@ export function WorkspacePage({
         },
     );
     setFilter("");
-    selectFile(file.id);
+    selectFile(file);
   }
   function changeFile(
     previous: WorkspaceFile,
@@ -719,10 +658,7 @@ export function WorkspacePage({
             .sort((a, b) => a.name.localeCompare(b.name)),
         },
     );
-    if (!replacement && selected === previous.id && !draft) {
-      history.replaceState(null, "", workspaceUrl(workspaceId));
-      setSelected(null);
-    }
+    if (!replacement) editor.closeFile(previous.id);
   }
   function updateMember(member: WorkspaceMember) {
     setData(
@@ -745,6 +681,12 @@ export function WorkspacePage({
         },
     );
   }
+  if (editor.changedAccount)
+    return (
+      <main className="shell">
+        <p role="alert">登录账号已变更。请刷新后重新打开工作区。</p>
+      </main>
+    );
   return (
     <main className="shell workspace-shell">
       <a href="/" className="back-link">
@@ -763,7 +705,7 @@ export function WorkspacePage({
             <ProjectActions
               workspace={data.workspace}
               disabled={!live}
-              dirty={!!draft}
+              dirty={!editor.ready || dirty}
               share={() => setDialog("share")}
             />
           </div>
@@ -772,7 +714,7 @@ export function WorkspacePage({
               workspaceId={workspaceId}
               demo={!!demo}
               editable={live.workspace.role !== "viewer"}
-              dirty={!!draft}
+              dirty={!editor.ready || dirty}
               onFilesChanged={refresh}
             />
           )}
@@ -781,16 +723,9 @@ export function WorkspacePage({
               文件或权限已变更。请在关闭页面前复制未保存的内容。
             </p>
           )}
-          {blockedFile && draft && (
+          {editor.notice && (
             <p className="notice" role="status">
-              当前文件还有未保存的修改。请等保存后再切换，或
-              <a
-                href={workspaceUrl(workspaceId, blockedFile)}
-                target="_blank"
-                rel="noopener"
-              >
-                在新标签页打开目标文件
-              </a>
+              {editor.notice}
             </p>
           )}
           <div className="workbench">
@@ -810,6 +745,7 @@ export function WorkspacePage({
                   {data.workspace.role !== "viewer" && (
                     <button
                       type="button"
+                      disabled={!editor.ready}
                       title="新建文件"
                       aria-label="新建文件"
                       className="icon-button"
@@ -870,45 +806,56 @@ export function WorkspacePage({
                 activeId={file?.id}
                 filtering={filtering}
                 href={(id) => workspaceUrl(workspaceId, id)}
-                onSelect={selectFile}
+                onSelect={(id) => {
+                  const target = data.files.find((f) => f.id === id);
+                  if (target && editor.ready) selectFile(target);
+                }}
                 onManage={
                   data.workspace.role === "viewer" ? undefined : manageFile
                 }
               />
             </aside>
             <div className="editor-slot">
-              {file ? (
-                <Suspense fallback={<p role="status">正在加载编辑器…</p>}>
-                  <WorkspaceEditor
-                    key={file.id}
-                    workspaceId={workspaceId}
-                    fileId={file.id}
-                    fileName={file.name}
-                    role={draft?.workspace.role ?? data.workspace.role}
-                    login={login}
-                    onWorkspaceChange={refresh}
-                    onRevision={(revision) => {
-                      const number = BigInt(revision);
-                      if (number > (revisions.current.get(file.id) ?? 0n))
-                        revisions.current.set(file.id, number);
-                    }}
-                    onDirtyChange={(dirty) => {
-                      if (!dirty) setBlockedFile(null);
-                      setDraft((prev) =>
-                        dirty
-                          ? (prev ?? { file, workspace: data.workspace })
-                          : null,
-                      );
-                      onDirtyChange(dirty);
-                    }}
-                  />
-                </Suspense>
+              <EditorTabs {...editor} />
+              {!editor.ready ? (
+                <p role="status">正在读取本机草稿…</p>
               ) : (
+                <Suspense fallback={<p role="status">正在加载编辑器…</p>}>
+                  {tabs.map((tab) => (
+                    <WorkspaceEditor
+                      key={tab.file.id}
+                      active={tab.file.id === selected}
+                      workspaceId={data.workspace.id}
+                      fileId={tab.file.id}
+                      fileName={tab.file.name}
+                      role={tab.role}
+                      userId={data.userId}
+                      restored={tab.restored}
+                      onWorkspaceChange={refresh}
+                      onRevision={(revision) => {
+                        const number = BigInt(revision);
+                        if (number > (revisions.current.get(tab.file.id) ?? 0n))
+                          revisions.current.set(tab.file.id, number);
+                      }}
+                      onDirtyChange={(dirty) =>
+                        editor.markDirty(tab.file.id, dirty)
+                      }
+                    />
+                  ))}
+                </Suspense>
+              )}
+              {editor.ready && !file && (
                 <div className="empty">
                   <FileCode2 size={30} aria-hidden="true" />
-                  <h2>{selected ? "找不到这个文件" : "还没有文件"}</h2>
-                  <p>
+                  <h2>
                     {selected
+                      ? "找不到这个文件"
+                      : data.files.length
+                        ? "选择文件开始编辑"
+                        : "还没有文件"}
+                  </h2>
+                  <p>
+                    {selected || data.files.length > 0
                       ? "请在文件列表中选择其他文件。"
                       : data.workspace.role === "viewer"
                         ? "工作区成员创建的文件会出现在这里。"
@@ -922,7 +869,10 @@ export function WorkspacePage({
             <FileDialog
               workspaceId={workspaceId}
               file={managed}
-              dirty={draft?.file.id === managed.id}
+              dirty={
+                !editor.ready ||
+                tabs.some((tab) => tab.file.id === managed.id && tab.dirty)
+              }
               onChanged={(replacement) => changeFile(managed, replacement)}
               onClose={() => setManaged(null)}
             />

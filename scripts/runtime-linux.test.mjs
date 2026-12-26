@@ -242,10 +242,12 @@ async function browserWorkspace({
   const button = (page, name) =>
     page.getByRole("button", { name, exact: true });
   const line = (page, hasText) =>
-    page.locator(".editor-host .view-line").filter({ hasText });
+    page
+      .locator(".workspace-editor:not([hidden]) .editor-host .view-line")
+      .filter({ hasText });
   const saved = (page) =>
     page
-      .locator(".editor-statusbar")
+      .locator(".workspace-editor:not([hidden]) .editor-statusbar")
       .getByText("已保存", { exact: true })
       .waitFor();
   const greeting = "wf-owner-editor";
@@ -267,7 +269,11 @@ async function browserWorkspace({
       .locator(".account-login")
       .filter({ hasText: actor.login })
       .waitFor();
-    await page.locator('.editor-connection[data-state="online"]').waitFor();
+    await page
+      .locator(
+        '.workspace-editor:not([hidden]) .editor-connection[data-state="online"]',
+      )
+      .waitFor();
     return page;
   }
 
@@ -291,8 +297,16 @@ async function browserWorkspace({
 
   mark("browser shared server document");
   await primary.getByRole("link", { name: "server.mjs", exact: true }).click();
-  await primary.locator('.editor-filename [title="server.mjs"]').waitFor();
-  await primary.locator('.editor-connection[data-state="online"]').waitFor();
+  await primary
+    .locator(
+      '.workspace-editor:not([hidden]) .editor-filename [title="server.mjs"]',
+    )
+    .waitFor();
+  await primary
+    .locator(
+      '.workspace-editor:not([hidden]) .editor-connection[data-state="online"]',
+    )
+    .waitFor();
   const peer = await open(editor, primary.url());
   const position = { x: 6, y: 8 };
   await line(primary, "你好，WeForge！").click({ position });
@@ -325,7 +339,11 @@ async function browserWorkspace({
 
   mark("browser file switch with live terminal");
   await primary.getByRole("link", { name: "README.md", exact: true }).click();
-  await primary.locator('.editor-filename [title="README.md"]').waitFor();
+  await primary
+    .locator(
+      '.workspace-editor:not([hidden]) .editor-filename [title="README.md"]',
+    )
+    .waitFor();
   await output.waitFor();
   await button(primary, "收起终端").click();
   mark("browser owner preview");
@@ -335,7 +353,10 @@ async function browserWorkspace({
 
   mark("browser read-only preview");
   const guest = await open(viewer);
-  await guest.locator(".editor-mode").getByText("只读").waitFor();
+  await guest
+    .locator(".workspace-editor:not([hidden]) .editor-mode")
+    .getByText("只读")
+    .waitFor();
   await button(guest, "打开预览").waitFor();
   assert.equal(await button(guest, "打开终端").count(), 0);
   assert.equal(await button(guest, "停止环境").count(), 0);

@@ -1,6 +1,6 @@
 # WeForge
 
-在浏览器里和队友一起写代码。看见彼此的光标，撤销自己的修改，断线后接着写。保存后，可以在工作区终端运行 Node.js 项目，打开网页看效果。
+在浏览器里和队友一起写代码。在多个文件标签间切换，看见彼此的光标，撤销自己的修改。断线时自动保存[本机草稿](docs/getting-started.md#和队友一起写)，联网后自动合并。保存后，可以在工作区终端运行 Node.js 项目，打开网页看效果。
 
 [下载双人编辑体验](https://github.com/weteam-dev/weforge/actions/workflows/ci.yml?query=branch%3Amain+is%3Asuccess) · [本地启动](#本地启动) · [GitHub 登录](docs/getting-started.md#github-登录) · [运行项目](docs/getting-started.md#运行项目)
 

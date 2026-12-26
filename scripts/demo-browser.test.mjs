@@ -39,13 +39,20 @@ async function startDemo(t) {
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const connection = (page, state) =>
-  page.locator('.editor-connection[data-state="' + state + '"]').waitFor();
+  page
+    .locator(
+      '.workspace-editor:not([hidden]) .editor-connection[data-state="' +
+        state +
+        '"]',
+    )
+    .waitFor();
 const saved = (page) =>
   page
-    .locator(".editor-statusbar")
+    .locator(".workspace-editor:not([hidden]) .editor-statusbar")
     .getByText("已保存", { exact: true })
     .waitFor();
-const lines = (page) => page.locator(".editor-host .view-lines");
+const lines = (page) =>
+  page.locator(".workspace-editor:not([hidden]) .editor-host .view-lines");
 
 async function signIn(browser, login, errors) {
   const context = await browser.newContext({ locale: "zh-CN" });
@@ -78,7 +85,9 @@ async function expectText(page, ...expected) {
   await page.waitForFunction(
     (values) =>
       values.includes(
-        document.querySelector(".editor-host .view-lines")?.textContent,
+        document.querySelector(
+          ".workspace-editor:not([hidden]) .editor-host .view-lines",
+        )?.textContent,
       ),
     expected,
   );
@@ -166,7 +175,11 @@ test(
       await button(mia, "新建文件").click();
       await mia.getByLabel("文件路径").fill("src/shared.txt");
       await button(mia, "创建").click();
-      await mia.locator('.editor-filename [title="src/shared.txt"]').waitFor();
+      await mia
+        .locator(
+          '.workspace-editor:not([hidden]) .editor-filename [title="src/shared.txt"]',
+        )
+        .waitFor();
       await connection(mia, "online");
       const shared = new URL(mia.url());
       assert.ok(shared.searchParams.get("file"));
@@ -176,14 +189,25 @@ test(
           await connection(page, "online");
         }),
       );
-      await mia.locator(".editor-peers").filter({ hasText: "Leo" }).waitFor();
-      await leo.locator(".editor-peers").filter({ hasText: "Mia" }).waitFor();
+      await mia
+        .locator(".workspace-editor:not([hidden]) .editor-peers")
+        .filter({ hasText: "Leo" })
+        .waitFor();
+      await leo
+        .locator(".workspace-editor:not([hidden]) .editor-peers")
+        .filter({ hasText: "Mia" })
+        .waitFor();
 
       await append(mia, "Mia");
       await saved(mia);
       await expectText(leo, "Mia");
       await mia.keyboard.press("Shift+ArrowLeft");
-      await leo.locator(".editor-host .yRemoteSelectionHead").first().waitFor();
+      await leo
+        .locator(
+          ".workspace-editor:not([hidden]) .editor-host .yRemoteSelectionHead",
+        )
+        .first()
+        .waitFor();
       await append(leo, "Leo");
       await saved(leo);
       await expectText(mia, "MiaLeo");
@@ -194,7 +218,10 @@ test(
       await expectText(sam, "Leo");
       t.diagnostic("Login, remote cursor and per-user undo verified.");
 
-      await sam.locator(".editor-mode").getByText("只读").waitFor();
+      await sam
+        .locator(".workspace-editor:not([hidden]) .editor-mode")
+        .getByText("只读")
+        .waitFor();
       assert.equal(await button(sam, "新建文件").count(), 0);
       assert.equal(await sam.locator(".file-actions").count(), 0);
       await append(sam, "forbidden");
@@ -208,14 +235,34 @@ test(
       );
       assert.equal(denied.status(), 403);
 
+      const tabs = leo.getByRole("group", { name: "打开的文件" });
+      const tab = (name) => button(tabs, name);
+      const readme = leo.getByRole("link", { name: "README.md", exact: true });
+      await readme.click();
+      await connection(leo, "online");
+      await tab("src/shared.txt").click();
+      assert.equal(leo.url(), shared.href);
+      await append(leo, "undoMe");
+      await expectText(mia, "LeoundoMe");
+      await saved(leo);
+      await tab("README.md").click();
+      await tab("src/shared.txt").click();
+      await lines(leo).click({ position: { x: 10, y: 8 } });
+      await leo.keyboard.press("ControlOrMeta+z");
+      await expectText(mia, "Leo");
+      await saved(leo);
       await leo.context().setOffline(true);
       await connection(leo, "offline");
       await mia
-        .locator(".editor-peers")
+        .locator(".workspace-editor:not([hidden]) .editor-peers")
         .filter({ hasText: "Leo" })
         .waitFor({ state: "hidden" });
       await append(leo, "local");
-      await leo.locator('.editor-statusbar [data-unsaved="true"]').waitFor();
+      await leo
+        .locator(
+          '.workspace-editor:not([hidden]) .editor-statusbar [data-unsaved="true"]',
+        )
+        .waitFor();
       await expectText(leo, "Leolocal");
       assert.ok(await button(leo, "下载项目").isDisabled());
       const offlineFilter = leo.getByRole("searchbox", {
@@ -243,9 +290,14 @@ test(
       );
       assert.equal(await leo.locator(".file-filter-current").count(), 0);
       await expectText(leo, "Leolocal");
-      await leo.getByRole("link", { name: "README.md", exact: true }).click();
-      await leo.getByRole("link", { name: "在新标签页打开目标文件" }).waitFor();
+      await leo.getByText("草稿已存本机", { exact: true }).waitFor();
+      await readme.click();
+      assert.notEqual(leo.url(), shared.href);
+      assert.ok(await tab("关闭 src/shared.txt").isDisabled());
+      assert.ok(await button(leo, "下载项目").isDisabled());
+      await leo.goBack();
       assert.equal(leo.url(), shared.href);
+      assert.equal(await tabs.locator(".editor-tab").count(), 2);
       await expectText(leo, "Leolocal");
       await append(mia, "cloud");
       await saved(mia);
@@ -263,15 +315,23 @@ test(
       await filter.press("Escape");
       await mia.getByRole("link", { name: "README.md", exact: true }).waitFor();
       const editor = await mia
-        .locator(".editor-host .monaco-editor")
+        .locator(".workspace-editor:not([hidden]) .editor-host .monaco-editor")
         .elementHandle();
       await button(mia, "管理文件 src/shared.txt").click();
       await mia.getByLabel("文件路径").fill("docs/joint.txt");
       await button(mia, "保存").click();
-      await mia.locator('.editor-filename [title="docs/joint.txt"]').waitFor();
+      await mia
+        .locator(
+          '.workspace-editor:not([hidden]) .editor-filename [title="docs/joint.txt"]',
+        )
+        .waitFor();
       assert.equal(mia.url(), shared.href);
       assert.ok(await editor.evaluate((element) => element.isConnected));
-      await sam.locator('.editor-filename [title="docs/joint.txt"]').waitFor();
+      await sam
+        .locator(
+          '.workspace-editor:not([hidden]) .editor-filename [title="docs/joint.txt"]',
+        )
+        .waitFor();
       await leo.context().setOffline(false);
       await connection(leo, "online");
       await saved(leo);
@@ -280,7 +340,11 @@ test(
       await expectText(leo, "Leolocalcloud", "Leocloudlocal");
       const merged = await lines(leo).textContent();
       await Promise.all([mia, sam].map((page) => expectText(page, merged)));
-      await leo.locator('.editor-filename [title="docs/joint.txt"]').waitFor();
+      await leo
+        .locator(
+          '.workspace-editor:not([hidden]) .editor-filename [title="docs/joint.txt"]',
+        )
+        .waitFor();
       const saving = sam.waitForEvent("download");
       await button(sam, "下载项目").click();
       const archive = await saving;
@@ -290,10 +354,78 @@ test(
       assert.equal(entries["src/shared.txt"], undefined);
       await leo.reload();
       await connection(leo, "online");
-      await leo.locator('.editor-filename [title="docs/joint.txt"]').waitFor();
+      await leo
+        .locator(
+          '.workspace-editor:not([hidden]) .editor-filename [title="docs/joint.txt"]',
+        )
+        .waitFor();
       await expectText(leo, merged);
       t.diagnostic(
         "Filtering, stable file IDs, offline merge and reload verified.",
+      );
+
+      // Close the entire page while two different documents are offline.
+      await readme.click();
+      await connection(leo, "online");
+      await tab("docs/joint.txt").click();
+      await leo.context().setOffline(true);
+      await connection(leo, "offline");
+      await append(leo, "A");
+      await append(leo, "B");
+      await leo.getByText("草稿已存本机", { exact: true }).waitFor();
+      await tab("README.md").click();
+      await append(leo, "draftREADME");
+      await leo
+        .locator(".workspace-editor:not([hidden])")
+        .getByText("草稿已存本机")
+        .waitFor();
+      assert.equal(await tabs.locator("i").count(), 2);
+      await leo.goto("about:blank");
+      await append(mia, "X");
+      await saved(mia);
+      await leo.context().setOffline(false);
+      // Reuse the same IndexedDB under a different editor account.
+      const switchAccount = async (login) => {
+        const response = await leo.request.post(
+          origin + "/api/v1/auth/demo/" + login,
+          { headers: { origin } },
+        );
+        assert.ok(response.ok());
+        await leo.goto(shared.href);
+        await connection(leo, "online");
+      };
+      await switchAccount("Mia");
+      await expectText(leo, merged + "X");
+      assert.equal(await tabs.locator(".editor-tab").count(), 1);
+      await switchAccount("Leo");
+      await connection(leo, "online");
+      await saved(leo);
+      await tab("README.md").click();
+      await saved(leo);
+      assert.match(await lines(leo).textContent(), /draftREADME/);
+      await tab("关闭 README.md").click();
+      assert.equal(leo.url(), shared.href);
+      await expectText(leo, merged + "ABX", merged + "XAB");
+      const recovered = await lines(leo).textContent();
+      await expectText(mia, recovered);
+      await expectText(sam, recovered);
+      await leo.waitForFunction(async () => {
+        const db = await new Promise((resolve) => {
+          const request = indexedDB.open("weforge-drafts");
+          request.onsuccess = () => resolve(request.result);
+        });
+        const count = db.transaction("updates").objectStore("updates").count();
+        db.close();
+        return new Promise((resolve) => {
+          count.onsuccess = () => resolve(count.result === 0);
+        });
+      });
+      await leo.reload();
+      await connection(leo, "online");
+      await expectText(leo, recovered);
+      assert.equal(await tabs.locator(".editor-tab").count(), 1);
+      t.diagnostic(
+        "Two local drafts survived page teardown, merged once and cleared after ack.",
       );
 
       await button(mia, "分享工作区").click();
@@ -304,9 +436,9 @@ test(
       // Publishing the next edit triggers authorization on the existing socket.
       await append(mia, "next");
       await saved(mia);
-      await expectText(leo, merged + "next");
+      await expectText(leo, recovered + "next");
       await connection(sam, "blocked");
-      assert.equal(await lines(sam).textContent(), merged);
+      assert.equal(await lines(sam).textContent(), recovered);
       await sam.reload();
       await sam
         .getByRole("alert")
@@ -321,7 +453,7 @@ test(
       await leo.getByLabel("文件路径").fill(temporary);
       await button(leo, "创建").click();
       await leo
-        .locator(".editor-filename")
+        .locator(".workspace-editor:not([hidden]) .editor-filename")
         .filter({ hasText: temporary })
         .waitFor();
       await connection(leo, "online");
@@ -336,7 +468,7 @@ test(
       await mia.getByText("显示 1 / 4 个文件").waitFor();
       await remoteFile.waitFor();
       assert.equal(mia.url(), shared.href);
-      await expectText(mia, merged + "next");
+      await expectText(mia, recovered + "next");
       await button(leo, "管理文件 " + temporary).click();
       await button(leo, "删除…").click();
       await button(leo, "确认删除").click();
@@ -347,6 +479,29 @@ test(
       t.diagnostic(
         "Unicode filtering, hidden drafts and live file counts verified.",
       );
+      await tab("docs/joint.txt").click();
+      await leo.context().setOffline(true);
+      await connection(leo, "offline");
+      await append(leo, "private");
+      await leo.getByText("草稿已存本机", { exact: true }).waitFor();
+      const demote = await mia.request.post(
+        origin + "/api/v1" + shared.pathname + "/members",
+        {
+          headers: { origin },
+          data: { login: "Leo", role: "viewer" },
+        },
+      );
+      assert.ok(demote.ok());
+      await leo.context().setOffline(false);
+      await connection(leo, "blocked");
+      await expectText(leo, recovered + "nextprivate");
+      await expectText(mia, recovered + "next");
+      leo.once("dialog", (dialog) => dialog.accept());
+      await button(leo, "放弃本机草稿").click();
+      await leo.getByText("本机草稿已清除。请关闭并重新打开文件。").waitFor();
+      await leo.reload();
+      await connection(leo, "online");
+      await expectText(leo, recovered + "next");
       await button(leo, "退出").click();
       await leo
         .getByRole("link", { name: "登录本地体验", exact: true })
@@ -354,7 +509,23 @@ test(
         .waitFor();
       await leo.goto(origin + "/login");
       await leo.getByRole("button", { name: /Leo/ }).waitFor();
-      await expectText(mia, merged + "next");
+      await expectText(mia, recovered + "next");
+      await mia.addInitScript(() =>
+        Object.defineProperty(window, "indexedDB", {
+          get() {
+            throw new Error("disabled");
+          },
+        }),
+      );
+      await mia.reload();
+      await connection(mia, "online");
+      await mia.context().setOffline(true);
+      await connection(mia, "offline");
+      await append(mia, "fallback");
+      await mia.getByText("本机保存失败，请保留页面").waitFor();
+      await mia.context().setOffline(false);
+      await saved(mia);
+      await expectText(mia, recovered + "nextfallback");
       assert.deepEqual(errors, []);
       t.diagnostic(
         "Viewer restrictions, live revocation and isolated logout verified.",

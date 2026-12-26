@@ -112,6 +112,7 @@ test("members can create and open root files according to their current role", a
   assert.equal(workspace.name, "Shared project");
   const path = "/" + workspace.id;
   const overview = (await (await owner.get(path)).json()) as WorkspaceDetail;
+  assert.equal(overview.userId, owner.userId);
   assert.deepEqual(overview.workspace, workspace);
   assert.deepEqual(overview.members, [
     { id: owner.userId, login: owner.login, role: "owner" },

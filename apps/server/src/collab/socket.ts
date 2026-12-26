@@ -233,10 +233,17 @@ export function attachCollaboration(
     const joined = performance.now();
     enqueue(0, async () => {
       const state = await journal.recover(key);
-      if (!(await authorized(peer, key))) return;
+      const role = await authorized(peer, key);
+      if (!role) return;
+      const user =
+        socket.protocol === treeProtocol
+          ? await sessionIdentity(pool, sessionToken(request.headers.cookie))
+          : null;
       send(socket, {
         version: 1,
         type: "snapshot",
+        userId: user?.id,
+        role,
         fileId: key.fileId,
         revision: state.revision.toString(),
         update: Buffer.from(state.update).toString("base64"),

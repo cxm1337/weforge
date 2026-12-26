@@ -71,6 +71,7 @@ export interface WorkspaceMember {
   role: WorkspaceRole;
 }
 export interface WorkspaceDetail {
+  userId: string;
   workspace: Workspace;
   files: WorkspaceFile[];
   members: WorkspaceMember[];

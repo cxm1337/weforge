@@ -23,7 +23,7 @@ flowchart LR
 ## 从一次编辑到一次预览
 
 1. [文件树](decisions/0004-file-tree.md)用稳定 ID 定位文档。路径和内容分别计数，重命名后编辑器和链接继续指向原文件。已删除文件保留墓碑。
-2. Monaco 绑定 Yjs 文档。服务器在 PostgreSQL 提交更新、版本和去重凭据后才发[保存确认](decisions/0002-collaboration-storage.md)。离线期间请保留标签页。成员光标和选区只在在线连接之间传播。
+2. Monaco 绑定 Yjs 文档。服务器在 PostgreSQL 提交更新、版本和去重凭据后才发[保存确认](decisions/0002-collaboration-storage.md)。各文件标签独立同步。[本机草稿](decisions/0009-editor-drafts.md)按用户和文件保存待确认更新，联网并核对权限后恢复。成员光标和选区只在在线连接之间传播。
 3. 「下载项目」读取同一个数据库快照中的全部活动文档。「启动环境」与「同步文件」把已经确认的文本交给 [Runner](decisions/0005-runner.md)。若编辑器和终端同时改了一个文件，按[同步规则](decisions/0006-runtime-sync.md)保留两份内容。
 4. [终端](decisions/0008-terminal.md)使用工作区独享卷和网络。每个终端有自己的容器。收起面板保留进程，关闭连接或停止工作区后回收进程。
 5. [预览网关](decisions/0007-preview.md)只代理 Runner 登记的端口。项目使用单独的站点和短时预览会话，无法收到平台的登录 Cookie。
